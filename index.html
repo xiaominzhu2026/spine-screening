@@ -22,7 +22,7 @@
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
 
   <!-- 顶部栏 -->
-  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+  <header class="bg-white border-b border-slate-200">
     <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5">
         <div class="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-sm shrink-0">
@@ -223,11 +223,11 @@
                 停止
               </button>
             </div>
-            <div class="flex items-center justify-between text-xs text-slate-500">
-              <span id="cam-status-text">待机中（桌面电脑无陀螺仪时可模拟测试水平仪倾角）</span>
-              <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span id="cam-status-text">待机中（电脑无传感器时可用右侧滑块模拟倾角）</span>
+              <div class="flex items-center gap-1.5 shrink-0">
                 <span>模拟倾角:</span>
-                <input id="sim-tilt" type="range" min="-6" max="6" step="0.5" value="0" class="w-20" />
+                <input id="sim-tilt" type="range" min="-15" max="15" step="0.5" value="0" class="w-20" />
               </div>
             </div>
           </div>
@@ -392,6 +392,7 @@
       lastVideoTime: -1,
       phoneTiltDeg: 0,
       hasRealGyro: false,
+      cameraPoseDetected: false,
 
       // 显示开关
       showGuide: true,
@@ -1182,31 +1183,63 @@
       }
     }
 
+    let gyroBound = false;
+    let smoothedTilt = 0;
+
     function bindGyroListener() {
+      if (gyroBound) return;
+      gyroBound = true;
+
+      // 首选重力加速度传感器（竖持手机拍照时无欧拉角万向节死锁，精准测画面左右歪斜）
+      window.addEventListener('devicemotion', (e) => {
+        const g = e.accelerationIncludingGravity;
+        if (!g || typeof g.x !== 'number' || typeof g.y !== 'number') return;
+        const ax = g.x;
+        const ay = g.y;
+        // 仅当手机大致竖持（重力在 x-y 平面有足够分量）时计算画面横滚倾角
+        if (Math.hypot(ax, ay) > 2.5) {
+          state.hasRealGyro = true;
+          const rawDeg = (Math.atan2(ax, Math.max(0.2, Math.abs(ay))) * 180) / Math.PI;
+          smoothedTilt = smoothedTilt * 0.7 + rawDeg * 0.3; // 轻微低通滤波防抖
+          updateLevelUI(smoothedTilt);
+        }
+      });
+
+      // 备用：若设备仅支持 deviceorientation
       window.addEventListener('deviceorientation', (e) => {
-        if (typeof e.gamma === 'number') {
+        if (state.hasRealGyro) return;
+        if (typeof e.gamma === 'number' && Math.abs(e.gamma) > 0.01) {
           state.hasRealGyro = true;
           updateLevelUI(e.gamma);
         }
       });
     }
 
+    // 安卓与支持自动监听的浏览器直接开启，无需额外点击
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') {
+      bindGyroListener();
+    }
+
     btnIosGyro.addEventListener('click', async () => {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const perm = await DeviceOrientationEvent.requestPermission();
-          if (perm === 'granted') {
-            bindGyroListener();
-            showToast('iOS 手机水平仪权限已授权');
-          } else {
-            showToast('未获得陀螺仪权限，可关闭“水平仪锁定”或用滑块模拟');
-          }
-        } catch {
-          showToast('陀螺仪权限请求失败');
+      let granted = false;
+      try {
+        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+          const p1 = await DeviceMotionEvent.requestPermission();
+          if (p1 === 'granted') granted = true;
         }
-      } else {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const p2 = await DeviceOrientationEvent.requestPermission();
+          if (p2 === 'granted') granted = true;
+        }
+        if (granted || typeof DeviceMotionEvent?.requestPermission !== 'function') {
+          bindGyroListener();
+          showToast('手机水平仪已启用，左右倾斜手机即可查看角度变化');
+        } else {
+          showToast('未获得传感器权限，可在系统设置中开启或关闭水平仪锁定');
+        }
+      } catch {
         bindGyroListener();
-        showToast('已开启水平仪监听（桌面设备可用右下角滑块模拟倾角）');
+        showToast('已尝试开启水平仪（若数值不变请检查浏览器传感器权限）');
       }
     });
 
@@ -1249,6 +1282,7 @@
           try {
             const res = state.poseLandmarker.detectForVideo(video, performance.now());
             if (res.landmarks && res.landmarks.length > 0) {
+              state.cameraPoseDetected = true;
               const lm = res.landmarks[0];
               const mapPt = (i) => ({ x: rect.dx + lm[i].x * rect.dw, y: rect.dy + lm[i].y * rect.dh });
               const [ls, rs] = [mapPt(11), mapPt(12)].sort((a, b) => a.x - b.x);
@@ -1260,11 +1294,26 @@
                 rightHip: { ...rh, label: '右髋' }
               };
               computeStandingMetrics();
+            } else {
+              state.cameraPoseDetected = false;
             }
-          } catch {}
+          } catch {
+            state.cameraPoseDetected = false;
+          }
         }
         drawGuideGrid();
-        drawStandingOverlay();
+        if (state.cameraPoseDetected) {
+          drawStandingOverlay();
+        }
+        // 在画布左上角明确显示实时人体检测状态，防止误将默认点当成识别结果
+        ctx.save();
+        ctx.fillStyle = state.cameraPoseDetected ? 'rgba(5, 150, 105, 0.85)' : 'rgba(71, 85, 105, 0.85)';
+        ctx.fillRect(12, 12, state.cameraPoseDetected ? 128 : 186, 26);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '600 12px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(state.cameraPoseDetected ? '已识别到人体姿态' : '未检测到真人（定格后可手动拖点）', 20, 29);
+        ctx.restore();
       }
       state.rafId = requestAnimationFrame(loopCamera);
     }
