@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 脊柱侧弯初筛工具 · 完整教学实现版（第 2–5 周全模块）</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .canvas-stage {
+      touch-action: none;
+      user-select: none;
+    }
+    input[type="range"] {
+      accent-color: #0284c7;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 顶部栏 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m0-14c2.8 0 4.5 1.8 4.5 4S14.8 15 12 15s-4.5 1.8-4.5 4" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">AI 脊柱侧弯初筛工具（完整版）</h1>
+          <p class="text-xs text-slate-500">站立姿态 + 亚当斯前屈轮廓 + 荧光贴纸追踪 + 水平仪锁定</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="model-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+          <span id="model-dot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span id="model-status-text">正在加载 AI 模型...</span>
+        </span>
+        <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+          纯本地运算 · 零上传
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 免责声明 -->
+  <div class="bg-sky-50 border-b border-sky-100">
+    <div class="max-w-6xl mx-auto px-4 py-2 text-xs text-sky-900 flex items-start sm:items-center gap-2">
+      <svg class="w-4 h-4 text-sky-600 shrink-0 mt-0.5 sm:mt-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+      <span><strong>安全与伦理声明：</strong>本工具仅用于高中生科创教学与青少年体态初筛预警，<strong>不能替代医院骨科或脊柱外科的专业诊断</strong>。</span>
+    </div>
+  </div>
+
+  <!-- 主内容区 -->
+  <main class="max-w-6xl w-full mx-auto px-4 py-5 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- 左侧：画布与操作区 -->
+    <section class="lg:col-span-7 flex flex-col gap-4">
+      <!-- 3 大功能模式切换 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-1.5 grid grid-cols-3 gap-1.5 shadow-sm">
+        <button id="tab-standing" type="button" class="py-2 px-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-teal-700 text-white shadow-sm">
+          1. 站立背面初筛
+        </button>
+        <button id="tab-adams" type="button" class="py-2 px-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:bg-slate-100">
+          2. 亚当斯前屈
+        </button>
+        <button id="tab-camera" type="button" class="py-2 px-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:bg-slate-100">
+          3. 摄像头+水平仪
+        </button>
+      </div>
+
+      <!-- 画布卡片 -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+        <!-- 画布顶部工具栏 -->
+        <div class="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+          <div class="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggle-guide" type="checkbox" checked class="rounded border-slate-300 text-teal-600" />
+              <span>参考网格</span>
+            </label>
+            <label id="wrap-sticker-toggle" class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggle-sticker" type="checkbox" checked class="rounded border-slate-300 text-emerald-600" />
+              <span>荧光绿贴纸追踪</span>
+            </label>
+            <label id="wrap-level-lock" class="hidden inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="toggle-level-lock" type="checkbox" checked class="rounded border-slate-300 text-sky-600" />
+              <span>水平仪锁定 (±1.5°)</span>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span id="level-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+              水平仪: <strong id="level-val">0.0°</strong>
+            </span>
+            <button id="btn-export" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors">
+              保存标注图
+            </button>
+          </div>
+        </div>
+
+        <!-- Canvas 显示舞台 -->
+        <div class="relative bg-slate-900 w-full aspect-[4/3] flex items-center justify-center overflow-hidden">
+          <video id="camera-video" playsinline muted class="hidden"></video>
+          <canvas id="main-canvas" width="640" height="480" class="canvas-stage w-full h-full object-contain"></canvas>
+
+          <!-- 摄像头待机提示 -->
+          <div id="camera-empty-overlay" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-slate-900/85 text-white p-6 text-center">
+            <p class="text-sm font-semibold mb-1">点击“开启摄像头”进行实时检测与水平仪校准</p>
+            <p class="text-xs text-slate-300 max-w-xs">建议部署到 GitHub Pages（HTTPS）后用手机浏览器打开，可同时调用后置摄像头与手机陀螺仪。</p>
+          </div>
+
+          <!-- 左下角操作提示 -->
+          <div class="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
+            <span id="canvas-hint" class="px-2.5 py-1 rounded-lg bg-slate-900/75 text-white text-[11px] backdrop-blur-sm">
+              站立模式：可上传背面照，或直接拖拽 4 个圆点体验测角
+            </span>
+          </div>
+        </div>
+
+        <!-- 底部模式专属控制栏 -->
+        <div class="p-4 bg-white border-t border-slate-100">
+          <!-- 1. 站立背面照控制栏 -->
+          <div id="controls-standing" class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="file-standing" type="file" accept="image/*" class="hidden" />
+                <button id="btn-upload-standing" type="button" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-medium shadow-sm transition-colors">
+                  上传站立背面照
+                </button>
+                <button id="btn-demo-standing" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition-colors">
+                  内置演示（含贴纸）
+                </button>
+              </div>
+              <span id="standing-file-label" class="text-xs text-slate-500">当前：内置演示模型</span>
+            </div>
+            <div id="standing-demo-sliders" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+              <div class="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-600">模拟双肩倾斜</span>
+                  <strong id="sim-s-val" class="text-sky-700">2.4°</strong>
+                </div>
+                <input id="sim-s" type="range" min="-8" max="8" step="0.2" value="2.4" class="w-full" />
+              </div>
+              <div class="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-600">模拟骨盆倾斜</span>
+                  <strong id="sim-h-val" class="text-violet-700">-1.2°</strong>
+                </div>
+                <input id="sim-h" type="range" min="-8" max="8" step="0.2" value="-1.2" class="w-full" />
+              </div>
+              <div class="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-600">模拟脊柱弧度</span>
+                  <strong id="sim-c-val" class="text-emerald-700">14px</strong>
+                </div>
+                <input id="sim-c" type="range" min="-28" max="28" step="2" value="14" class="w-full" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 亚当斯前屈控制栏 -->
+          <div id="controls-adams" class="hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="file-adams" type="file" accept="image/*" class="hidden" />
+                <button id="btn-upload-adams" type="button" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-medium shadow-sm transition-colors">
+                  上传前屈 90° 背面照
+                </button>
+                <button id="btn-demo-adams" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition-colors">
+                  内置前屈轮廓演示
+                </button>
+              </div>
+              <span id="adams-file-label" class="text-xs text-slate-500">当前：内置轮廓演示</span>
+            </div>
+            <div id="adams-demo-slider-wrap" class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-600">模拟单侧背部隆起（“剃刀背”不对称度）</span>
+                <strong id="sim-hump-val" class="text-amber-700">右侧隆起 +12px</strong>
+              </div>
+              <input id="sim-hump" type="range" min="-26" max="26" step="1" value="12" class="w-full" />
+            </div>
+            <div id="adams-photo-tuning" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-600">轮廓提取色差阈值</span>
+                  <strong id="adams-thr-val" class="text-teal-700">34</strong>
+                </div>
+                <input id="adams-thr" type="range" min="15" max="80" step="1" value="34" class="w-full" />
+              </div>
+              <div class="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-600">脊柱中轴微调</span>
+                  <strong id="adams-mid-val" class="text-sky-700">居中 (0px)</strong>
+                </div>
+                <input id="adams-mid-offset" type="range" min="-80" max="80" step="2" value="0" class="w-full" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. 摄像头+水平仪控制栏 -->
+          <div id="controls-camera" class="hidden space-y-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-start-cam" type="button" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-medium shadow-sm transition-colors">
+                开启摄像头
+              </button>
+              <button id="btn-ios-gyro" type="button" class="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs sm:text-sm font-medium transition-colors">
+                启用手机水平仪
+              </button>
+              <button id="btn-switch-cam" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50" disabled>
+                切换前后摄
+              </button>
+              <button id="btn-freeze-cam" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-medium transition-colors disabled:opacity-50" disabled>
+                定格分析
+              </button>
+              <button id="btn-stop-cam" type="button" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50" disabled>
+                停止
+              </button>
+            </div>
+            <div class="flex items-center justify-between text-xs text-slate-500">
+              <span id="cam-status-text">待机中（桌面电脑无陀螺仪时可模拟测试水平仪倾角）</span>
+              <div class="flex items-center gap-1.5">
+                <span>模拟倾角:</span>
+                <input id="sim-tilt" type="range" min="-6" max="6" step="0.5" value="0" class="w-20" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右侧：实时几何指标与风险评估报告 -->
+    <aside class="lg:col-span-5 flex flex-col gap-4">
+      <!-- 综合风险分级卡片 -->
+      <div id="risk-card" class="rounded-2xl border p-4 shadow-sm transition-colors bg-amber-50 border-amber-200">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span class="text-xs font-semibold text-slate-500">体态初筛综合评估</span>
+          <span id="risk-pill" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500 text-white">
+            建议关注（轻度不对称）
+          </span>
+        </div>
+        <p id="risk-desc" class="text-sm text-slate-700 leading-relaxed">
+          检测到轻度体态不对称。请先确认拍摄时手机水平且双脚站正后复测；若持续存在，建议结合亚当斯前屈观察并咨询校医。
+        </p>
+      </div>
+
+      <!-- 站立背面指标组 -->
+      <div id="panel-standing-metrics" class="space-y-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
+              <span class="text-xs font-semibold text-slate-700">双肩倾斜角 (θ_shoulder)</span>
+            </div>
+            <p id="shoulder-dir" class="text-xs text-slate-500">左肩略高于右肩</p>
+          </div>
+          <div class="text-right">
+            <div id="metric-shoulder" class="text-2xl font-bold text-slate-900 tabular-nums">2.4°</div>
+            <span id="tag-shoulder" class="text-[11px] font-medium text-amber-600">轻度偏斜 2.0–4.0°</span>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-violet-500"></span>
+              <span class="text-xs font-semibold text-slate-700">骨盆倾斜角 (θ_hip)</span>
+            </div>
+            <p id="hip-dir" class="text-xs text-slate-500">右侧骨盆略高</p>
+          </div>
+          <div class="text-right">
+            <div id="metric-hip" class="text-2xl font-bold text-slate-900 tabular-nums">1.2°</div>
+            <span id="tag-hip" class="text-[11px] font-medium text-emerald-600">正常参考 &lt; 2.0°</span>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>
+              <span class="text-xs font-semibold text-slate-700">躯干水平偏移率</span>
+            </div>
+            <p id="shift-dir" class="text-xs text-slate-500">躯干中轴基本居中</p>
+          </div>
+          <div class="text-right">
+            <div id="metric-shift" class="text-2xl font-bold text-slate-900 tabular-nums">0.0%</div>
+            <span id="tag-shift" class="text-[11px] font-medium text-emerald-600">正常参考 &lt; 5.0%</span>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              <span class="text-xs font-semibold text-slate-700">荧光绿贴纸脊柱点 (HSV 识别)</span>
+            </div>
+            <p id="sticker-info" class="text-xs text-slate-500">检测到 5 个体表贴纸质心</p>
+          </div>
+          <div class="text-right">
+            <div id="metric-sticker" class="text-xl font-bold text-emerald-700 tabular-nums">5 点</div>
+            <span id="tag-sticker" class="text-[11px] text-slate-500">最大侧偏 14px</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 亚当斯前屈指标组 -->
+      <div id="panel-adams-metrics" class="hidden space-y-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+              <span class="text-xs font-semibold text-slate-700">左右背部最高点高度差 (Δh)</span>
+            </div>
+            <p id="adams-hump-dir" class="text-xs text-slate-500">右侧背部高于左侧</p>
+          </div>
+          <div class="text-right">
+            <div id="metric-adams-dh" class="text-2xl font-bold text-slate-900 tabular-nums">3.8%</div>
+            <span id="tag-adams-dh" class="text-[11px] font-medium text-amber-600">占背宽比例</span>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-1.5 mb-0.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
+              <span class="text-xs font-semibold text-slate-700">左右半区轮廓面积不对称度</span>
+            </div>
+            <p class="text-xs text-slate-500">基于 MediaPipe 人像分割上缘曲线</p>
+          </div>
+          <div class="text-right">
+            <div id="metric-adams-area" class="text-2xl font-bold text-slate-900 tabular-nums">6.4%</div>
+            <span id="tag-adams-area" class="text-[11px] font-medium text-amber-600">轻度不对称 5–10%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 模块架构说明 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm text-xs text-slate-600 space-y-1.5">
+        <h2 class="text-sm font-bold text-slate-800">本文件已集成的全部周次功能</h2>
+        <p><strong>第 2 周：</strong>MediaPipe Pose 33 点识别、等比画布映射、提前选图自动补跑、角度测算。</p>
+        <p><strong>第 3 周：</strong>手机水平仪防拍歪锁定（含 iOS 权限申请）、4 关键点鼠标/触屏拖拽微调。</p>
+        <p><strong>第 4 周：</strong>MediaPipe Image Segmenter 亚当斯前屈轮廓提取 + HSV 荧光绿贴纸脊柱追踪。</p>
+        <p><strong>第 5 周：</strong>三档风险分级报告、隐私零上传标注图本地 PNG 导出。</p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 页面轻提示 -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200">
+    提示
+  </div>
+
+  <script>
+    // ==================== 全局状态 ====================
+    const state = {
+      mode: 'standing', // 'standing' | 'adams' | 'camera'
+      poseLandmarker: null,
+      imageSegmenter: null,
+      poseRunningMode: 'IMAGE',
+      modelsReady: false,
+
+      // 站立背面照状态
+      standingUseDemo: true,
+      standingImg: null,
+      standingRect: { dx: 0, dy: 0, dw: 640, dh: 480 },
+      points: {
+        leftShoulder: { x: 240, y: 158, label: '左肩' },
+        rightShoulder: { x: 400, y: 165, label: '右肩' },
+        leftHip: { x: 266, y: 318, label: '左髋' },
+        rightHip: { x: 374, y: 316, label: '右髋' }
+      },
+      stickerPoints: [],
+      draggingKey: null,
+
+      // 亚当斯前屈状态
+      adamsUseDemo: true,
+      adamsImg: null,
+      adamsContour: null, // { leftCurve, rightCurve, xMid, width, dhPct, areaAsymPct, higherSide }
+
+      // 摄像头与水平仪状态
+      cameraStream: null,
+      facingMode: 'environment',
+      cameraFrozen: false,
+      frozenBitmap: null,
+      rafId: null,
+      lastVideoTime: -1,
+      phoneTiltDeg: 0,
+      hasRealGyro: false,
+
+      // 显示开关
+      showGuide: true,
+      showSticker: true,
+      levelLockEnabled: true
+    };
+
+    // ==================== DOM 引用 ====================
+    const canvas = document.getElementById('main-canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const video = document.getElementById('camera-video');
+
+    const modelBadge = document.getElementById('model-badge');
+    const modelDot = document.getElementById('model-dot');
+    const modelStatusText = document.getElementById('model-status-text');
+
+    const tabStanding = document.getElementById('tab-standing');
+    const tabAdams = document.getElementById('tab-adams');
+    const tabCamera = document.getElementById('tab-camera');
+
+    const controlsStanding = document.getElementById('controls-standing');
+    const controlsAdams = document.getElementById('controls-adams');
+    const controlsCamera = document.getElementById('controls-camera');
+
+    const panelStandingMetrics = document.getElementById('panel-standing-metrics');
+    const panelAdamsMetrics = document.getElementById('panel-adams-metrics');
+
+    const wrapStickerToggle = document.getElementById('wrap-sticker-toggle');
+    const wrapLevelLock = document.getElementById('wrap-level-lock');
+    const toggleGuide = document.getElementById('toggle-guide');
+    const toggleSticker = document.getElementById('toggle-sticker');
+    const toggleLevelLock = document.getElementById('toggle-level-lock');
+    const levelBadge = document.getElementById('level-badge');
+    const levelVal = document.getElementById('level-val');
+    const btnExport = document.getElementById('btn-export');
+    const canvasHint = document.getElementById('canvas-hint');
+    const cameraEmptyOverlay = document.getElementById('camera-empty-overlay');
+
+    const fileStanding = document.getElementById('file-standing');
+    const btnUploadStanding = document.getElementById('btn-upload-standing');
+    const btnDemoStanding = document.getElementById('btn-demo-standing');
+    const standingFileLabel = document.getElementById('standing-file-label');
+    const standingDemoSliders = document.getElementById('standing-demo-sliders');
+    const simS = document.getElementById('sim-s');
+    const simH = document.getElementById('sim-h');
+    const simC = document.getElementById('sim-c');
+    const simSVal = document.getElementById('sim-s-val');
+    const simHVal = document.getElementById('sim-h-val');
+    const simCVal = document.getElementById('sim-c-val');
+
+    const fileAdams = document.getElementById('file-adams');
+    const btnUploadAdams = document.getElementById('btn-upload-adams');
+    const btnDemoAdams = document.getElementById('btn-demo-adams');
+    const adamsFileLabel = document.getElementById('adams-file-label');
+    const adamsDemoSliderWrap = document.getElementById('adams-demo-slider-wrap');
+    const simHump = document.getElementById('sim-hump');
+    const simHumpVal = document.getElementById('sim-hump-val');
+    const adamsPhotoTuning = document.getElementById('adams-photo-tuning');
+    const adamsThr = document.getElementById('adams-thr');
+    const adamsThrVal = document.getElementById('adams-thr-val');
+    const adamsMidOffset = document.getElementById('adams-mid-offset');
+    const adamsMidVal = document.getElementById('adams-mid-val');
+
+    const btnStartCam = document.getElementById('btn-start-cam');
+    const btnIosGyro = document.getElementById('btn-ios-gyro');
+    const btnSwitchCam = document.getElementById('btn-switch-cam');
+    const btnFreezeCam = document.getElementById('btn-freeze-cam');
+    const btnStopCam = document.getElementById('btn-stop-cam');
+    const camStatusText = document.getElementById('cam-status-text');
+    const simTilt = document.getElementById('sim-tilt');
+
+    const riskCard = document.getElementById('risk-card');
+    const riskPill = document.getElementById('risk-pill');
+    const riskDesc = document.getElementById('risk-desc');
+
+    const metricShoulder = document.getElementById('metric-shoulder');
+    const tagShoulder = document.getElementById('tag-shoulder');
+    const shoulderDir = document.getElementById('shoulder-dir');
+    const metricHip = document.getElementById('metric-hip');
+    const tagHip = document.getElementById('tag-hip');
+    const hipDir = document.getElementById('hip-dir');
+    const metricShift = document.getElementById('metric-shift');
+    const tagShift = document.getElementById('tag-shift');
+    const shiftDir = document.getElementById('shift-dir');
+    const metricSticker = document.getElementById('metric-sticker');
+    const tagSticker = document.getElementById('tag-sticker');
+    const stickerInfo = document.getElementById('sticker-info');
+
+    const metricAdamsDh = document.getElementById('metric-adams-dh');
+    const tagAdamsDh = document.getElementById('tag-adams-dh');
+    const adamsHumpDir = document.getElementById('adams-hump-dir');
+    const metricAdamsArea = document.getElementById('metric-adams-area');
+    const tagAdamsArea = document.getElementById('tag-adams-area');
+
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('opacity-0');
+      toastEl.classList.add('opacity-100');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('opacity-100');
+        toastEl.classList.add('opacity-0');
+      }, 2800);
+    }
+
+    // ==================== 1. 动态加载 MediaPipe 模型（Pose + ImageSegmenter） ====================
+    async function initModels() {
+      try {
+        const mp = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/vision_bundle.mjs');
+        const vision = await mp.FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm'
+        );
+
+        const poseUrl =
+          'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+        try {
+          state.poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: poseUrl, delegate: 'GPU' },
+            runningMode: 'IMAGE',
+            numPoses: 1
+          });
+        } catch {
+          state.poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: poseUrl, delegate: 'CPU' },
+            runningMode: 'IMAGE',
+            numPoses: 1
+          });
+        }
+
+        const segUrl =
+          'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
+        try {
+          state.imageSegmenter = await mp.ImageSegmenter.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: segUrl, delegate: 'GPU' },
+            runningMode: 'IMAGE',
+            outputCategoryMask: true
+          });
+        } catch {
+          state.imageSegmenter = await mp.ImageSegmenter.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: segUrl, delegate: 'CPU' },
+            runningMode: 'IMAGE',
+            outputCategoryMask: true
+          });
+        }
+
+        state.modelsReady = true;
+        modelBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
+        modelDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        modelStatusText.textContent = 'Pose + 分割模型已就绪';
+
+        // 若用户提前上传了图片，自动补跑检测
+        if (state.mode === 'standing' && !state.standingUseDemo && state.standingImg) {
+          runStandingDetection(state.standingImg);
+        } else if (state.mode === 'adams' && !state.adamsUseDemo && state.adamsImg) {
+          runAdamsSegmentation(state.adamsImg);
+        }
+      } catch (err) {
+        console.warn('MediaPipe 加载失败，已切换至离线演示/手动模式：', err);
+        modelBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200';
+        modelDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        modelStatusText.textContent = '离线演示 / 手动拖点模式';
+      }
+    }
+
+    async function ensurePoseMode(mode) {
+      if (!state.poseLandmarker || state.poseRunningMode === mode) return;
+      await state.poseLandmarker.setOptions({ runningMode: mode });
+      state.poseRunningMode = mode;
+    }
+
+    // ==================== 2. 通用画布绘制辅助 ====================
+    function drawImageContain(source) {
+      const sw = source.videoWidth || source.naturalWidth || source.width;
+      const sh = source.videoHeight || source.naturalHeight || source.height;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (!sw || !sh) return { dx: 0, dy: 0, dw: canvas.width, dh: canvas.height };
+      const scale = Math.min(canvas.width / sw, canvas.height / sh);
+      const dw = sw * scale;
+      const dh = sh * scale;
+      const dx = (canvas.width - dw) / 2;
+      const dy = (canvas.height - dh) / 2;
+      ctx.drawImage(source, dx, dy, dw, dh);
+      return { dx, dy, dw, dh };
+    }
+
+    function drawGuideGrid() {
+      if (!state.showGuide) return;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1;
+      for (let y = 80; y < canvas.height; y += 80) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2, 0);
+      ctx.lineTo(canvas.width / 2, canvas.height);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ==================== 3. 第 4 周：HSV 荧光绿贴纸脊柱点识别 ====================
+    function rgbToHsv(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      const d = max - min;
+      let h = 0;
+      const s = max === 0 ? 0 : d / max;
+      const v = max;
+      if (d !== 0) {
+        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+        else if (max === g) h = ((b - r) / d + 2) * 60;
+        else h = ((r - g) / d + 4) * 60;
+      }
+      return [h, s, v];
+    }
+
+    function detectGreenStickersOnCanvas() {
+      if (!state.showSticker) {
+        state.stickerPoints = [];
+        return;
+      }
+      // 读取当前画布像素（不含叠加文字线，需在画线前调用）
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const hits = [];
+      const step = 3; // 隔 3 像素采样提速
+      for (let y = 40; y < canvas.height - 40; y += step) {
+        for (let x = 80; x < canvas.width - 80; x += step) {
+          const idx = (y * canvas.width + x) * 4;
+          const [h, s, v] = rgbToHsv(imgData[idx], imgData[idx + 1], imgData[idx + 2]);
+          // 荧光绿贴纸区间：色相 85-150°，高饱和高亮度
+          if (h >= 85 && h <= 150 && s >= 0.48 && v >= 0.45) {
+            hits.push({ x, y });
+          }
+        }
+      }
+      // 简单距离聚类，将邻近像素合并为一个圆点质心
+      const clusters = [];
+      const radius = 18;
+      for (const p of hits) {
+        let matched = null;
+        for (const c of clusters) {
+          if (Math.hypot(p.x - c.cx, p.y - c.cy) < radius) {
+            matched = c;
+            break;
+          }
+        }
+        if (matched) {
+          matched.sumX += p.x;
+          matched.sumY += p.y;
+          matched.count += 1;
+          matched.cx = matched.sumX / matched.count;
+          matched.cy = matched.sumY / matched.count;
+        } else {
+          clusters.push({ sumX: p.x, sumY: p.y, count: 1, cx: p.x, cy: p.y });
+        }
+      }
+      // 过滤掉噪点，按从上到下排序（C7 -> 胸椎 -> 腰椎）
+      state.stickerPoints = clusters
+        .filter((c) => c.count >= 3)
+        .map((c) => ({ x: c.cx, y: c.cy }))
+        .sort((a, b) => a.y - b.y)
+        .slice(0, 8);
+    }
+
+    // ==================== 4. 站立背面照：演示、测算与渲染 ====================
+    function updateStandingDemoFromSliders() {
+      const sAngle = parseFloat(simS.value);
+      const hAngle = parseFloat(simH.value);
+      const curvePx = parseFloat(simC.value);
+
+      simSVal.textContent = `${sAngle.toFixed(1)}°`;
+      simHVal.textContent = `${hAngle.toFixed(1)}°`;
+      simCVal.textContent = `${curvePx}px`;
+
+      const cx = canvas.width / 2;
+      const sw = 160, hw = 112;
+      const sRad = (sAngle * Math.PI) / 180;
+      const hRad = (hAngle * Math.PI) / 180;
+
+      state.points.leftShoulder = { x: cx - (sw / 2) * Math.cos(sRad), y: 160 - (sw / 2) * Math.sin(sRad), label: '左肩' };
+      state.points.rightShoulder = { x: cx + (sw / 2) * Math.cos(sRad), y: 160 + (sw / 2) * Math.sin(sRad), label: '右肩' };
+      state.points.leftHip = { x: cx - (hw / 2) * Math.cos(hRad), y: 318 - (hw / 2) * Math.sin(hRad), label: '左髋' };
+      state.points.rightHip = { x: cx + (hw / 2) * Math.cos(hRad), y: 318 + (hw / 2) * Math.sin(hRad), label: '右髋' };
+
+      renderStandingView();
+    }
+
+    function drawStandingDemoBack() {
+      const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = state.points;
+      const sMidX = (ls.x + rs.x) / 2, sMidY = (ls.y + rs.y) / 2;
+      const hMidX = (lh.x + rh.x) / 2, hMidY = (lh.y + rh.y) / 2;
+      const curvePx = parseFloat(simC.value);
+
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, '#0f172a');
+      grad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 头部与躯干背面轮廓
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sMidX, sMidY - 72, 32, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(sMidX - 15, sMidY - 40);
+      ctx.lineTo(ls.x - 16, ls.y + 4);
+      ctx.quadraticCurveTo(ls.x - 10, (ls.y + lh.y) / 2, lh.x - 10, lh.y + 18);
+      ctx.lineTo(lh.x - 6, canvas.height - 20);
+      ctx.lineTo(hMidX - 8, canvas.height - 20);
+      ctx.lineTo(hMidX, hMidY + 34);
+      ctx.lineTo(hMidX + 8, canvas.height - 20);
+      ctx.lineTo(rh.x + 6, canvas.height - 20);
+      ctx.lineTo(rh.x + 10, rh.y + 18);
+      ctx.quadraticCurveTo(rs.x + 10, (rs.y + rh.y) / 2, rs.x + 16, rs.y + 4);
+      ctx.lineTo(sMidX + 15, sMidY - 40);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // 在模拟人背上绘制 5 个真实的荧光绿圆点贴纸，让 HSV 识别算法现场检测它们
+      if (state.showSticker) {
+        const num = 5;
+        for (let i = 0; i < num; i++) {
+          const t = i / (num - 1);
+          const y = sMidY - 12 + t * (hMidY - sMidY + 18);
+          const x = sMidX + (hMidX - sMidX) * t + Math.sin(t * Math.PI) * curvePx;
+          ctx.beginPath();
+          ctx.arc(x, y, 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#22ff66'; // 高饱和荧光绿
+          ctx.fill();
+        }
+      }
+    }
+
+    function renderStandingView() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 1. 画底图
+      if (state.standingUseDemo) {
+        drawStandingDemoBack();
+      } else if (state.standingImg) {
+        state.standingRect = drawImageContain(state.standingImg);
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // 2. 在叠加标注线之前，先对底图运行 HSV 荧光绿贴纸扫描
+      detectGreenStickersOnCanvas();
+
+      // 3. 参考网格
+      drawGuideGrid();
+
+      // 4. 画荧光绿贴纸拟合脊柱曲线
+      if (state.showSticker && state.stickerPoints.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        state.stickerPoints.forEach((p, idx) => {
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.stroke();
+        state.stickerPoints.forEach((p) => {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#10b981';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      // 5. 画双肩、骨盆、中轴线及可拖拽圆点
+      drawStandingOverlay();
+      computeStandingMetrics();
+    }
+
+    function drawStandingOverlay() {
+      const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = state.points;
+      const sMid = { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 };
+      const hMid = { x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2 };
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(ls.x - 22, ls.y); ctx.lineTo(rs.x + 22, ls.y);
+      ctx.moveTo(lh.x - 22, lh.y); ctx.lineTo(rh.x + 22, lh.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = '#14b8a6';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(sMid.x, sMid.y); ctx.lineTo(hMid.x, hMid.y); ctx.stroke();
+
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(ls.x, ls.y); ctx.lineTo(rs.x, rs.y); ctx.stroke();
+
+      ctx.strokeStyle = '#a78bfa';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(lh.x, lh.y); ctx.lineTo(rh.x, rh.y); ctx.stroke();
+
+      const pts = [
+        { key: 'leftShoulder', pt: ls, color: '#0284c7', dy: -14 },
+        { key: 'rightShoulder', pt: rs, color: '#0284c7', dy: -14 },
+        { key: 'leftHip', pt: lh, color: '#7c3aed', dy: 22 },
+        { key: 'rightHip', pt: rh, color: '#7c3aed', dy: 22 }
+      ];
+      for (const item of pts) {
+        const active = state.draggingKey === item.key;
+        ctx.beginPath();
+        ctx.arc(item.pt.x, item.pt.y, active ? 10 : 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = item.color;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+        ctx.fillRect(item.pt.x - 16, item.pt.y + item.dy - 10, 32, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(item.pt.label, item.pt.x, item.pt.y + item.dy + 2);
+      }
+      ctx.restore();
+    }
+
+    function computeStandingMetrics() {
+      const { leftShoulder: ls, rightShoulder: rs, leftHip: lh, rightHip: rh } = state.points;
+      const sDx = Math.abs(rs.x - ls.x), sDy = rs.y - ls.y;
+      const shoulderDeg = sDx > 1e-4 ? (Math.atan2(Math.abs(sDy), sDx) * 180) / Math.PI : 0;
+
+      const hDx = Math.abs(rh.x - lh.x), hDy = rh.y - lh.y;
+      const hipDeg = hDx > 1e-4 ? (Math.atan2(Math.abs(hDy), hDx) * 180) / Math.PI : 0;
+
+      const shoulderW = Math.hypot(rs.x - ls.x, rs.y - ls.y);
+      const shiftDiff = (ls.x + rs.x) / 2 - (lh.x + rh.x) / 2;
+      const shiftPct = shoulderW > 1e-4 ? (Math.abs(shiftDiff) / shoulderW) * 100 : 0;
+
+      metricShoulder.textContent = `${shoulderDeg.toFixed(1)}°`;
+      shoulderDir.textContent = shoulderDeg < 0.3 ? '双肩基本持平' : (sDy > 0 ? '左肩略高于右肩' : '右肩略高于左肩');
+      setTagStyle(tagShoulder, shoulderDeg, 2.0, 4.0, '°');
+
+      metricHip.textContent = `${hipDeg.toFixed(1)}°`;
+      hipDir.textContent = hipDeg < 0.3 ? '骨盆基本持平' : (hDy > 0 ? '左侧骨盆略高' : '右侧骨盆略高');
+      setTagStyle(tagHip, hipDeg, 2.0, 4.0, '°');
+
+      metricShift.textContent = `${shiftPct.toFixed(1)}%`;
+      shiftDir.textContent = shiftPct < 1.5 ? '躯干中轴基本居中' : (shiftDiff > 0 ? '上半身略向右偏' : '上半身略向左偏');
+      setTagStyle(tagShift, shiftPct, 5.0, 10.0, '%');
+
+      // 贴纸侧偏统计
+      const sp = state.stickerPoints;
+      metricSticker.textContent = `${sp.length} 点`;
+      if (sp.length >= 3) {
+        const top = sp[0], bot = sp[sp.length - 1];
+        let maxDev = 0;
+        for (const p of sp) {
+          const t = (p.y - top.y) / Math.max(1, bot.y - top.y);
+          const lineX = top.x + t * (bot.x - top.x);
+          maxDev = Math.max(maxDev, Math.abs(p.x - lineX));
+        }
+        stickerInfo.textContent = `已自动连线 ${sp.length} 个体表贴纸质心`;
+        tagSticker.textContent = `最大弧顶偏移 ${maxDev.toFixed(0)}px`;
+      } else {
+        stickerInfo.textContent = state.showSticker ? '未检测到足够荧光绿圆点（需 ≥3 个）' : '已关闭贴纸识别';
+        tagSticker.textContent = '选修进阶模块';
+      }
+
+      const maxDeg = Math.max(shoulderDeg, hipDeg);
+      if (maxDeg > 4.0 || shiftPct > 10.0) updateRiskBanner('high', '站立位测得倾斜角超过 4.0° 或躯干偏移超过 10%。建议携带本次标注截图，前往正规医院骨科或脊柱外科进行专业查体。');
+      else if (maxDeg >= 2.0 || shiftPct >= 5.0) updateRiskBanner('medium', '站立位存在轻度体态不对称（2.0°–4.0°）。请确认手机水平及站姿端正后复测，并切换“亚当斯前屈”进一步观察。');
+      else updateRiskBanner('low', '站立位双肩与骨盆倾斜角均小于 2.0°，躯干中轴未见明显偏移。建议保持端正坐姿、加强核心锻炼，每半年复测一次。');
+    }
+
+    async function runStandingDetection(img) {
+      state.standingRect = drawImageContain(img);
+      if (!state.modelsReady || !state.poseLandmarker) {
+        showToast('AI 模型尚未就绪，已保留默认参考点，可直接拖动测量');
+        renderStandingView();
+        return;
+      }
+      try {
+        await ensurePoseMode('IMAGE');
+        const res = state.poseLandmarker.detect(img);
+        if (res.landmarks && res.landmarks.length > 0) {
+          const lm = res.landmarks[0];
+          const r = state.standingRect;
+          const mapPt = (i) => ({ x: r.dx + lm[i].x * r.dw, y: r.dy + lm[i].y * r.dh });
+          const [ls, rs] = [mapPt(11), mapPt(12)].sort((a, b) => a.x - b.x);
+          const [lh, rh] = [mapPt(23), mapPt(24)].sort((a, b) => a.x - b.x);
+          state.points = {
+            leftShoulder: { ...ls, label: '左肩' },
+            rightShoulder: { ...rs, label: '右肩' },
+            leftHip: { ...lh, label: '左髋' },
+            rightHip: { ...rh, label: '右髋' }
+          };
+          showToast('AI 关键点定位完成，可拖拽圆点精细校准');
+        } else {
+          showToast('未检测到完整人体姿态，请更换清晰背面照或手动拖点');
+        }
+      } catch (e) {
+        console.error(e);
+        showToast('姿态识别异常，请手动拖拽圆点测量');
+      }
+      renderStandingView();
+    }
+
+    // ==================== 5. 第 4 周：亚当斯前屈背部轮廓提取 ====================
+    function renderAdamsDemo() {
+      const hump = parseFloat(simHump.value); // >0 右侧隆起, <0 左侧隆起
+      simHumpVal.textContent = hump === 0 ? '左右对称 (0px)' : (hump > 0 ? `右侧隆起 +${hump}px` : `左侧隆起 +${Math.abs(hump)}px`);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const xMin = 150, xMax = 490, xMid = 320, baseY = 340;
+      const leftCurve = [];
+      const rightCurve = [];
+
+      // 生成模拟前屈背部上缘曲线
+      ctx.beginPath();
+      ctx.moveTo(xMin, baseY);
+      for (let x = xMin; x <= xMax; x += 2) {
+        const norm = (x - xMid) / ((xMax - xMin) / 2); // -1 .. 1
+        // 基础圆弧背部
+        let y = 215 + 125 * norm * norm;
+        // 脊柱沟微凹
+        y += 8 * Math.exp(-Math.pow(norm / 0.14, 2));
+        // 单侧隆起（剃刀背）
+        if (hump > 0 && norm > 0) {
+          y -= hump * Math.exp(-Math.pow((norm - 0.45) / 0.28, 2));
+        } else if (hump < 0 && norm < 0) {
+          y -= Math.abs(hump) * Math.exp(-Math.pow((norm + 0.45) / 0.28, 2));
+        }
+        ctx.lineTo(x, y);
+        if (x < xMid) leftCurve.push({ x, y });
+        else if (x > xMid) rightCurve.push({ x, y });
+      }
+      ctx.lineTo(xMax, baseY);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.fill();
+
+      drawGuideGrid();
+      drawAdamsContourAnalysis(leftCurve, rightCurve, xMid, xMax - xMin, baseY);
+    }
+
+    // 基于顶部墙面采样 + 颜色欧氏距离的自适应背部轮廓提取（解决俯身背面照无正脸时 Selfie 模型失效的问题）
+    function extractBackContourByWallDiff(rect, colorThr) {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const xStart = Math.max(0, Math.floor(rect.dx + rect.dw * 0.04));
+      const xEnd = Math.min(canvas.width - 1, Math.floor(rect.dx + rect.dw * 0.96));
+      const yTopSampleStart = Math.max(0, Math.floor(rect.dy + rect.dh * 0.03));
+      const yTopSampleEnd = Math.min(canvas.height - 1, Math.floor(rect.dy + rect.dh * 0.12));
+
+      // 采样画面顶部背景墙平均 RGB（避开纯黑留边）
+      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+      for (let y = yTopSampleStart; y <= yTopSampleEnd; y += 2) {
+        for (let x = xStart; x <= xEnd; x += 4) {
+          const i = (y * canvas.width + x) * 4;
+          sumR += imgData[i]; sumG += imgData[i + 1]; sumB += imgData[i + 2];
+          cnt++;
+        }
+      }
+      if (cnt === 0) return [];
+      const bgR = sumR / cnt, bgG = sumG / cnt, bgB = sumB / cnt;
+
+      // 逐列向下扫描，连续 6 像素明显偏离背景色才认定为背部上缘（过滤零星头发/噪点）
+      const yScanStart = Math.floor(rect.dy + rect.dh * 0.08);
+      const yScanEnd = Math.floor(rect.dy + rect.dh * 0.88);
+      const rawCols = [];
+      for (let x = xStart; x <= xEnd; x += 2) {
+        let run = 0;
+        let hitY = -1;
+        for (let y = yScanStart; y <= yScanEnd; y++) {
+          const i = (y * canvas.width + x) * 4;
+          const dr = imgData[i] - bgR;
+          const dg = imgData[i + 1] - bgG;
+          const db = imgData[i + 2] - bgB;
+          const dist = Math.hypot(dr, dg, db);
+          if (dist >= colorThr) {
+            run++;
+            if (run >= 6) {
+              hitY = y - 5;
+              break;
+            }
+          } else {
+            run = 0;
+          }
+        }
+        if (hitY > yScanStart + 2) {
+          rawCols.push({ x, y: hitY });
+        }
+      }
+
+      if (rawCols.length < 16) return [];
+
+      // 仅保留水平方向最宽的主连通段（过滤边缘杂物）
+      let bestSeg = [], curSeg = [rawCols[0]];
+      for (let k = 1; k < rawCols.length; k++) {
+        if (rawCols[k].x - rawCols[k - 1].x <= 10) {
+          curSeg.push(rawCols[k]);
+        } else {
+          if (curSeg.length > bestSeg.length) bestSeg = curSeg;
+          curSeg = [rawCols[k]];
+        }
+      }
+      if (curSeg.length > bestSeg.length) bestSeg = curSeg;
+      if (bestSeg.length < 16) return [];
+
+      // 5 点滑动中值平滑，去除毛刺与头发丝尖峰
+      const smoothed = bestSeg.map((pt, idx) => {
+        const win = [];
+        for (let j = Math.max(0, idx - 2); j <= Math.min(bestSeg.length - 1, idx + 2); j++) {
+          win.push(bestSeg[j].y);
+        }
+        win.sort((a, b) => a - b);
+        return { x: pt.x, y: win[Math.floor(win.length / 2)] };
+      });
+      return smoothed;
+    }
+
+    async function runAdamsSegmentation(img) {
+      const rect = drawImageContain(img);
+      let topPoints = [];
+      let usedMethod = '背景色差轮廓法';
+
+      // 第一阶段：先尝试 MediaPipe 人像分割，但必须验证它真的区分了“背部中心”和“顶部背景墙”
+      if (state.modelsReady && state.imageSegmenter) {
+        try {
+          const result = state.imageSegmenter.segment(img);
+          const mask = result.categoryMask;
+          const mw = mask.width, mh = mask.height;
+          const maskData = mask.getAsUint8Array();
+          const topWallVal = maskData[Math.floor(mh * 0.06) * mw + Math.floor(mw * 0.5)];
+          const centerBackVal = maskData[Math.floor(mh * 0.6) * mw + Math.floor(mw * 0.5)];
+
+          if (centerBackVal !== topWallVal) {
+            for (let mx = Math.floor(mw * 0.06); mx < Math.floor(mw * 0.94); mx += 2) {
+              for (let my = Math.floor(mh * 0.08); my < Math.floor(mh * 0.88); my++) {
+                if (maskData[my * mw + mx] === centerBackVal) {
+                  topPoints.push({
+                    x: rect.dx + (mx / mw) * rect.dw,
+                    y: rect.dy + (my / mh) * rect.dh
+                  });
+                  break;
+                }
+              }
+            }
+            usedMethod = 'MediaPipe 人像分割';
+          }
+          mask.close();
+        } catch (err) {
+          console.warn('ImageSegmenter 回退至背景色差轮廓法：', err);
+        }
+      }
+
+      // 第二阶段：若俯身无正脸导致 Selfie 模型全图误判为背景，自动切换背景色差轮廓提取
+      if (topPoints.length < 20) {
+        const thr = parseFloat(adamsThr.value) || 34;
+        topPoints = extractBackContourByWallDiff(rect, thr);
+        usedMethod = '自适应背景色差法';
+      }
+
+      if (topPoints.length < 16) {
+        showToast('未能提取背部轮廓，请拖动下方“轮廓提取色差阈值”滑块微调');
+        drawGuideGrid();
+        return;
+      }
+
+      const xMin = topPoints[0].x;
+      const xMax = topPoints[topPoints.length - 1].x;
+      const midOffset = parseFloat(adamsMidOffset.value) || 0;
+      const xMid = Math.max(xMin + 24, Math.min(xMax - 24, (xMin + xMax) / 2 + midOffset));
+      const baseY = Math.max(...topPoints.map((p) => p.y)) + 24;
+      const leftCurve = topPoints.filter((p) => p.x < xMid);
+      const rightCurve = topPoints.filter((p) => p.x > xMid);
+
+      drawGuideGrid();
+      drawAdamsContourAnalysis(leftCurve, rightCurve, xMid, xMax - xMin, baseY);
+      showToast(`前屈轮廓提取完成（${usedMethod}）`);
+    }
+
+    function drawAdamsContourAnalysis(leftCurve, rightCurve, xMid, backWidth, baseY) {
+      if (!leftCurve.length || !rightCurve.length) return;
+
+      // 最高点（y 越小越高）
+      const leftMinY = Math.min(...leftCurve.map((p) => p.y));
+      const rightMinY = Math.min(...rightCurve.map((p) => p.y));
+      const dhPx = Math.abs(leftMinY - rightMinY);
+      const dhPct = backWidth > 1 ? (dhPx / backWidth) * 100 : 0;
+
+      // 左右半区轮廓面积（曲线到基准线 baseY 的积分面积）
+      const leftArea = leftCurve.reduce((acc, p) => acc + Math.max(0, baseY - p.y), 0);
+      const rightArea = rightCurve.reduce((acc, p) => acc + Math.max(0, baseY - p.y), 0);
+      const totalArea = leftArea + rightArea;
+      const areaAsymPct = totalArea > 1 ? (Math.abs(leftArea - rightArea) / (totalArea / 2)) * 100 : 0;
+
+      // 绘制左右高亮轮廓与中轴线
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      leftCurve.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      rightCurve.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+
+      // 最高点水平对比虚线
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xMid - backWidth / 2, leftMinY); ctx.lineTo(xMid, leftMinY);
+      ctx.moveTo(xMid, rightMinY); ctx.lineTo(xMid + backWidth / 2, rightMinY);
+      ctx.stroke();
+
+      // 脊柱中轴线
+      ctx.strokeStyle = '#14b8a6';
+      ctx.setLineDash([]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(xMid, Math.min(leftMinY, rightMinY) - 24);
+      ctx.lineTo(xMid, baseY + 12);
+      ctx.stroke();
+      ctx.restore();
+
+      // 更新右侧前屈指标卡片
+      metricAdamsDh.textContent = `${dhPct.toFixed(1)}%`;
+      adamsHumpDir.textContent = dhPx < 2 ? '左右背部基本等高' : (leftMinY < rightMinY ? '左侧背部高于右侧' : '右侧背部高于左侧');
+      setTagStyle(tagAdamsDh, dhPct, 2.5, 5.0, '%');
+
+      metricAdamsArea.textContent = `${areaAsymPct.toFixed(1)}%`;
+      setTagStyle(tagAdamsArea, areaAsymPct, 5.0, 10.0, '%');
+
+      if (dhPct > 5.0 || areaAsymPct > 10.0) {
+        updateRiskBanner('high', '亚当斯前屈背部轮廓显示明显单侧隆起。建议尽快由家长陪同前往医院骨科/脊柱外科做进一步查体确认。');
+      } else if (dhPct >= 2.5 || areaAsymPct >= 5.0) {
+        updateRiskBanner('medium', '前屈背部轮廓存在轻度左右不对称。请确保镜头正对后背且手机端平后复测，并持续关注体态变化。');
+      } else {
+        updateRiskBanner('low', '亚当斯前屈背部轮廓左右基本对称，未见明显单侧隆起。建议保持良好读写与运动习惯。');
+      }
+    }
+
+    // ==================== 6. 第 3 周：摄像头实时检测 + 手机水平仪锁定 ====================
+    function updateLevelUI(deg) {
+      state.phoneTiltDeg = deg;
+      const absTilt = Math.abs(deg);
+      levelVal.textContent = `${absTilt.toFixed(1)}°`;
+      const isLevel = absTilt <= 1.5;
+
+      if (isLevel) {
+        levelBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
+      } else {
+        levelBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
+      }
+
+      if (state.mode === 'camera' && state.cameraStream && !state.cameraFrozen) {
+        const locked = state.levelLockEnabled && !isLevel;
+        btnFreezeCam.disabled = locked;
+        camStatusText.textContent = locked
+          ? `手机倾角 ${absTilt.toFixed(1)}° 超出 ±1.5°，请端平手机解锁定格`
+          : '水平达标，可点击“定格分析”';
+      }
+    }
+
+    function bindGyroListener() {
+      window.addEventListener('deviceorientation', (e) => {
+        if (typeof e.gamma === 'number') {
+          state.hasRealGyro = true;
+          updateLevelUI(e.gamma);
+        }
+      });
+    }
+
+    btnIosGyro.addEventListener('click', async () => {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm === 'granted') {
+            bindGyroListener();
+            showToast('iOS 手机水平仪权限已授权');
+          } else {
+            showToast('未获得陀螺仪权限，可关闭“水平仪锁定”或用滑块模拟');
+          }
+        } catch {
+          showToast('陀螺仪权限请求失败');
+        }
+      } else {
+        bindGyroListener();
+        showToast('已开启水平仪监听（桌面设备可用右下角滑块模拟倾角）');
+      }
+    });
+
+    async function startCamera() {
+      stopCamera();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('当前环境不支持摄像头，请部署到 HTTPS 后用手机打开');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: state.facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        state.cameraStream = stream;
+        state.cameraFrozen = false;
+        state.frozenBitmap = null;
+        video.srcObject = stream;
+        await video.play();
+
+        cameraEmptyOverlay.classList.add('hidden');
+        btnSwitchCam.disabled = false;
+        btnStopCam.disabled = false;
+        btnFreezeCam.textContent = '定格分析';
+        updateLevelUI(state.phoneTiltDeg);
+
+        if (state.modelsReady) await ensurePoseMode('VIDEO');
+        loopCamera();
+      } catch {
+        showToast('无法打开摄像头（可能未授权或无摄像头设备）');
+      }
+    }
+
+    function loopCamera() {
+      if (!state.cameraStream || state.cameraFrozen) return;
+      if (video.readyState >= 2) {
+        const rect = drawImageContain(video);
+        if (state.modelsReady && state.poseLandmarker && video.currentTime !== state.lastVideoTime) {
+          state.lastVideoTime = video.currentTime;
+          try {
+            const res = state.poseLandmarker.detectForVideo(video, performance.now());
+            if (res.landmarks && res.landmarks.length > 0) {
+              const lm = res.landmarks[0];
+              const mapPt = (i) => ({ x: rect.dx + lm[i].x * rect.dw, y: rect.dy + lm[i].y * rect.dh });
+              const [ls, rs] = [mapPt(11), mapPt(12)].sort((a, b) => a.x - b.x);
+              const [lh, rh] = [mapPt(23), mapPt(24)].sort((a, b) => a.x - b.x);
+              state.points = {
+                leftShoulder: { ...ls, label: '左肩' },
+                rightShoulder: { ...rs, label: '右肩' },
+                leftHip: { ...lh, label: '左髋' },
+                rightHip: { ...rh, label: '右髋' }
+              };
+              computeStandingMetrics();
+            }
+          } catch {}
+        }
+        drawGuideGrid();
+        drawStandingOverlay();
+      }
+      state.rafId = requestAnimationFrame(loopCamera);
+    }
+
+    function stopCamera() {
+      if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
+      if (state.cameraStream) {
+        state.cameraStream.getTracks().forEach((t) => t.stop());
+        state.cameraStream = null;
+      }
+      state.cameraFrozen = false;
+      state.frozenBitmap = null;
+      video.srcObject = null;
+      btnSwitchCam.disabled = true;
+      btnFreezeCam.disabled = true;
+      btnStopCam.disabled = true;
+      camStatusText.textContent = '摄像头已停止';
+      if (state.mode === 'camera') {
+        cameraEmptyOverlay.classList.remove('hidden');
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    // ==================== 7. 通用 UI 更新与风险分级 ====================
+    function setTagStyle(el, val, warnThr, highThr, unit) {
+      if (val > highThr) {
+        el.className = 'text-[11px] font-medium text-rose-600';
+        el.textContent = `超出阈值 > ${highThr.toFixed(1)}${unit}`;
+      } else if (val >= warnThr) {
+        el.className = 'text-[11px] font-medium text-amber-600';
+        el.textContent = `轻度偏斜 ${warnThr.toFixed(1)}–${highThr.toFixed(1)}${unit}`;
+      } else {
+        el.className = 'text-[11px] font-medium text-emerald-600';
+        el.textContent = `正常参考 < ${warnThr.toFixed(1)}${unit}`;
+      }
+    }
+
+    function updateRiskBanner(level, desc) {
+      if (level === 'low') {
+        riskCard.className = 'rounded-2xl border p-4 shadow-sm transition-colors bg-emerald-50 border-emerald-200';
+        riskPill.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white';
+        riskPill.textContent = '低风险（基本对称）';
+      } else if (level === 'medium') {
+        riskCard.className = 'rounded-2xl border p-4 shadow-sm transition-colors bg-amber-50 border-amber-200';
+        riskPill.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500 text-white';
+        riskPill.textContent = '建议关注（轻度不对称）';
+      } else {
+        riskCard.className = 'rounded-2xl border p-4 shadow-sm transition-colors bg-rose-50 border-rose-200';
+        riskPill.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-600 text-white';
+        riskPill.textContent = '建议就医检查';
+      }
+      riskDesc.textContent = desc;
+    }
+
+    // ==================== 8. 拖拽关键点微调（站立模式 & 定格摄像头） ====================
+    function getCanvasCoords(evt) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = evt.touches ? evt.touches[0].clientX : evt.clientX;
+      const cy = evt.touches ? evt.touches[0].clientY : evt.clientY;
+      return {
+        x: ((cx - rect.left) / rect.width) * canvas.width,
+        y: ((cy - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    function canDragPoints() {
+      return state.mode === 'standing' || (state.mode === 'camera' && state.cameraFrozen);
+    }
+
+    function onPointerDown(evt) {
+      if (!canDragPoints()) return;
+      const pos = getCanvasCoords(evt);
+      for (const [key, pt] of Object.entries(state.points)) {
+        if (Math.hypot(pos.x - pt.x, pos.y - pt.y) <= 22) {
+          state.draggingKey = key;
+          evt.preventDefault();
+          redrawActiveDraggableView();
+          return;
+        }
+      }
+    }
+
+    function onPointerMove(evt) {
+      if (!state.draggingKey) return;
+      evt.preventDefault();
+      const pos = getCanvasCoords(evt);
+      state.points[state.draggingKey].x = Math.max(12, Math.min(canvas.width - 12, pos.x));
+      state.points[state.draggingKey].y = Math.max(12, Math.min(canvas.height - 12, pos.y));
+      redrawActiveDraggableView();
+    }
+
+    function onPointerUp() {
+      if (!state.draggingKey) return;
+      state.draggingKey = null;
+      redrawActiveDraggableView();
+    }
+
+    function redrawActiveDraggableView() {
+      if (state.mode === 'standing') {
+        renderStandingView();
+      } else if (state.mode === 'camera' && state.cameraFrozen && state.frozenBitmap) {
+        ctx.drawImage(state.frozenBitmap, 0, 0, canvas.width, canvas.height);
+        drawGuideGrid();
+        drawStandingOverlay();
+        computeStandingMetrics();
+      }
+    }
+
+    canvas.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mouseup', onPointerUp);
+    canvas.addEventListener('touchstart', onPointerDown, { passive: false });
+    window.addEventListener('touchmove', onPointerMove, { passive: false });
+    window.addEventListener('touchend', onPointerUp);
+
+    // ==================== 9. 模式切换与事件绑定 ====================
+    function switchMode(newMode) {
+      if (state.mode === 'camera' && newMode !== 'camera') stopCamera();
+      state.mode = newMode;
+
+      const tabs = [
+        { el: tabStanding, key: 'standing' },
+        { el: tabAdams, key: 'adams' },
+        { el: tabCamera, key: 'camera' }
+      ];
+      tabs.forEach(({ el, key }) => {
+        el.className = key === newMode
+          ? 'py-2 px-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-teal-700 text-white shadow-sm'
+          : 'py-2 px-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:bg-slate-100';
+      });
+
+      controlsStanding.classList.toggle('hidden', newMode !== 'standing');
+      controlsAdams.classList.toggle('hidden', newMode !== 'adams');
+      controlsCamera.classList.toggle('hidden', newMode !== 'camera');
+
+      panelStandingMetrics.classList.toggle('hidden', newMode === 'adams');
+      panelAdamsMetrics.classList.toggle('hidden', newMode !== 'adams');
+
+      wrapStickerToggle.classList.toggle('hidden', newMode !== 'standing');
+      wrapLevelLock.classList.toggle('hidden', newMode !== 'camera');
+      cameraEmptyOverlay.classList.toggle('hidden', !(newMode === 'camera' && !state.cameraStream));
+
+      if (newMode === 'standing') {
+        canvasHint.textContent = '站立模式：可上传背面照，或直接拖拽 4 个关键点微调';
+        renderStandingView();
+      } else if (newMode === 'adams') {
+        canvasHint.textContent = '亚当斯前屈模式：提取背部上缘轮廓对比左右隆起不对称度';
+        if (state.adamsUseDemo) renderAdamsDemo();
+        else if (state.adamsImg) runAdamsSegmentation(state.adamsImg);
+      } else {
+        canvasHint.textContent = '摄像头模式：保持手机水平 (±1.5°) 解锁定格分析';
+        if (!state.cameraStream) {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+    }
+
+    tabStanding.addEventListener('click', () => switchMode('standing'));
+    tabAdams.addEventListener('click', () => switchMode('adams'));
+    tabCamera.addEventListener('click', () => switchMode('camera'));
+
+    // 站立背面照事件
+    btnUploadStanding.addEventListener('click', () => fileStanding.click());
+    fileStanding.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      standingFileLabel.textContent = `当前：${f.name}`;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          state.standingUseDemo = false;
+          state.standingImg = img;
+          standingDemoSliders.classList.add('hidden');
+          runStandingDetection(img);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
+      fileStanding.value = '';
+    });
+    btnDemoStanding.addEventListener('click', () => {
+      state.standingUseDemo = true;
+      standingFileLabel.textContent = '当前：内置演示模型';
+      standingDemoSliders.classList.remove('hidden');
+      updateStandingDemoFromSliders();
+    });
+    simS.addEventListener('input', updateStandingDemoFromSliders);
+    simH.addEventListener('input', updateStandingDemoFromSliders);
+    simC.addEventListener('input', updateStandingDemoFromSliders);
+
+    // 亚当斯前屈事件
+    btnUploadAdams.addEventListener('click', () => fileAdams.click());
+    fileAdams.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      adamsFileLabel.textContent = `当前：${f.name}`;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          state.adamsUseDemo = false;
+          state.adamsImg = img;
+          adamsDemoSliderWrap.classList.add('hidden');
+          adamsPhotoTuning.classList.remove('hidden');
+          runAdamsSegmentation(img);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
+      fileAdams.value = '';
+    });
+    btnDemoAdams.addEventListener('click', () => {
+      state.adamsUseDemo = true;
+      adamsFileLabel.textContent = '当前：内置轮廓演示';
+      adamsDemoSliderWrap.classList.remove('hidden');
+      adamsPhotoTuning.classList.add('hidden');
+      renderAdamsDemo();
+    });
+    simHump.addEventListener('input', renderAdamsDemo);
+    adamsThr.addEventListener('input', () => {
+      adamsThrVal.textContent = adamsThr.value;
+      if (!state.adamsUseDemo && state.adamsImg) runAdamsSegmentation(state.adamsImg);
+    });
+    adamsMidOffset.addEventListener('input', () => {
+      const v = parseFloat(adamsMidOffset.value);
+      adamsMidVal.textContent = v === 0 ? '居中 (0px)' : (v > 0 ? `右移 +${v}px` : `左移 ${v}px`);
+      if (!state.adamsUseDemo && state.adamsImg) runAdamsSegmentation(state.adamsImg);
+    });
+
+    // 摄像头事件
+    btnStartCam.addEventListener('click', startCamera);
+    btnStopCam.addEventListener('click', stopCamera);
+    btnSwitchCam.addEventListener('click', () => {
+      state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+      startCamera();
+    });
+    btnFreezeCam.addEventListener('click', () => {
+      if (!state.cameraStream) return;
+      if (!state.cameraFrozen) {
+        const off = document.createElement('canvas');
+        off.width = canvas.width; off.height = canvas.height;
+        const offCtx = off.getContext('2d');
+        offCtx.fillStyle = '#0f172a'; offCtx.fillRect(0, 0, off.width, off.height);
+        const r = drawImageContain(video);
+        offCtx.drawImage(video, r.dx, r.dy, r.dw, r.dh);
+        state.frozenBitmap = off;
+        state.cameraFrozen = true;
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        btnFreezeCam.textContent = '恢复实时';
+        camStatusText.textContent = '已定格，可拖拽 4 个关键点微调';
+        redrawActiveDraggableView();
+      } else {
+        state.cameraFrozen = false;
+        state.frozenBitmap = null;
+        btnFreezeCam.textContent = '定格分析';
+        updateLevelUI(state.phoneTiltDeg);
+        loopCamera();
+      }
+    });
+    simTilt.addEventListener('input', (e) => {
+      if (!state.hasRealGyro) updateLevelUI(parseFloat(e.target.value));
+    });
+
+    // 工具栏开关与导出
+    toggleGuide.addEventListener('change', (e) => {
+      state.showGuide = e.target.checked;
+      if (state.mode === 'standing') renderStandingView();
+      else if (state.mode === 'adams') (state.adamsUseDemo ? renderAdamsDemo() : state.adamsImg && runAdamsSegmentation(state.adamsImg));
+      else redrawActiveDraggableView();
+    });
+    toggleSticker.addEventListener('change', (e) => {
+      state.showSticker = e.target.checked;
+      if (state.mode === 'standing') renderStandingView();
+    });
+    toggleLevelLock.addEventListener('change', (e) => {
+      state.levelLockEnabled = e.target.checked;
+      updateLevelUI(state.phoneTiltDeg);
+    });
+    btnExport.addEventListener('click', () => {
+      try {
+        const a = document.createElement('a');
+        a.download = `spine_screening_${state.mode}_${Date.now()}.png`;
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+        showToast('已导出当前标注结果图（纯本地保存）');
+      } catch {
+        showToast('当前环境不支持直接下载，请截图保存');
+      }
+    });
+
+    // ==================== 启动 ====================
+    updateStandingDemoFromSliders();
+    initModels();
+  </script>
+</body>
+</html>
