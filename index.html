@@ -126,7 +126,6 @@
       <strong>免责声明：</strong>本工具仅为体态自检与初筛辅助，<strong>绝非医疗诊断</strong>。所有照片与视频仅在本地浏览器内存中处理，绝不上传。
     </div>
 
-    <!-- 独立模型进度条：不会被摄像头提示覆盖 -->
     <div id="modelBar" class="model-bar">模型状态：准备加载…</div>
     <div id="status" class="status">可先开启摄像头或上传照片，等待模型就绪后自动检测。</div>
 
@@ -258,41 +257,84 @@
       ctx.restore();
     }
 
-    // 三线路 CDN 自动切换 + 本地模型直读 + iOS CPU 模式
+    // 读取响应流并实时显示下载 MB 与百分比
+    async function readResponseWithProgress(res) {
+      if (!res.body || !res.body.getReader) {
+        return new Uint8Array(await res.arrayBuffer());
+      }
+      const total = Number(res.headers.get('content-length')) || 5800000;
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        const pct = Math.min(100, Math.round((received / total) * 100));
+        setModelBar(`3/4 下载模型中：${(received / 1048576).toFixed(1)} MB (${pct}%)`);
+      }
+      const buf = new Uint8Array(received);
+      let offset = 0;
+      for (const c of chunks) { buf.set(c, offset); offset += c.length; }
+      return buf;
+    }
+
+    // 三线路引擎切换 + Fastly 加速仓库模型 + iOS CPU 模式
     async function loadPoseModel() {
       const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-      setModelBar('1/4 正在加载本地 MediaPipe 引擎…');
-      const mp = await import('./vision_bundle.mjs');
-      setModelBar('2/4 正在初始化本地 WASM 运行时…');
-      const vision = await mp.FilesetResolver.forVisionTasks('./wasm');
-      const usedCdn = '仓库本地引擎';
-      
+      const cdns = [
+        { name: 'Fastly',   base: 'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8' },
+        { name: 'Unpkg',    base: 'https://unpkg.com/@mediapipe/tasks-vision@0.10.8' },
+        { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8' }
+      ];
+
+      let mp = null, vision = null, usedCdn = '';
+      for (const c of cdns) {
+        try {
+          setModelBar(`1/4 尝试从 ${c.name} 加载引擎…`);
+          mp = await withTimeout(import(`${c.base}/vision_bundle.mjs`), 8000, c.name);
+          setModelBar(`2/4 初始化 WASM (${c.name})…`);
+          vision = await withTimeout(mp.FilesetResolver.forVisionTasks(`${c.base}/wasm`), 8000, 'WASM');
+          usedCdn = c.name;
+          break;
+        } catch (e) {
+          console.warn(`${c.name} 失败:`, e.message);
+        }
+      }
+
+      if (!mp || !vision) {
+        setModelBar('3 个引擎线路均超时（请切 5G 或点“手动标点兜底”）', 'warn');
+        return;
+      }
 
       try {
-        setModelBar('3/4 正在读取仓库本地模型 pose_landmarker_lite.task…');
+        setModelBar('3/4 正在高速下载模型（Fastly 加速）…');
+        const fastlyModelUrl =
+          'https://fastly.jsdelivr.net/gh/xiaominzhu2026/spine-screening@main/pose_landmarker_lite.task';
         const localUrl = new URL('./pose_landmarker_lite.task', window.location.href).href;
-        const res = await withTimeout(fetch(localUrl), 15000, '本地模型');
-        let baseOptions, label = '本地模型';
-        if (res.ok) {
-          const buf = new Uint8Array(await res.arrayBuffer());
-          const kb = Math.round(buf.byteLength / 1024);
-          if (buf.byteLength < 100000) {
-            setModelBar(`本地模型文件异常（仅 ${kb} KB，请重新下载 5.6MB 文件）`, 'warn');
-            return;
-          }
-          setModelBar(`4/4 本地模型已读取 (${(buf.byteLength / 1048576).toFixed(1)} MB)，启动中…`);
-          baseOptions = { modelAssetBuffer: buf };
-        } else {
-          label = '云端模型';
-          setModelBar('4/4 未找到本地模型，尝试从云端加载…', 'warn');
-          baseOptions = {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task'
-          };
+
+        let res;
+        let modelSrc = 'Fastly加速';
+        try {
+          res = await withTimeout(fetch(fastlyModelUrl), 10000, 'Fastly模型');
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+        } catch {
+          modelSrc = 'GitHub直连';
+          setModelBar('3/4 切换 GitHub 直连下载模型…');
+          res = await withTimeout(fetch(localUrl), 15000, 'GitHub直连');
         }
 
+        if (!res.ok) throw new Error(`模型下载失败 HTTP ${res.status}`);
+        const buf = await readResponseWithProgress(res);
+        if (buf.byteLength < 100000) {
+          setModelBar(`模型文件异常（仅 ${Math.round(buf.byteLength / 1024)} KB），请重新上传 5.6MB 文件`, 'warn');
+          return;
+        }
+
+        setModelBar(`4/4 模型已下载 (${(buf.byteLength / 1048576).toFixed(1)} MB)，启动引擎…`);
         const makeOpts = (delegate) => ({
-          baseOptions: { ...baseOptions, delegate },
+          baseOptions: { modelAssetBuffer: buf, delegate },
           runningMode: 'IMAGE',
           numPoses: 1,
           minPoseDetectionConfidence: 0.5,
@@ -301,14 +343,14 @@
 
         if (isIOS) {
           poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('CPU'));
-          setModelBar(`✅ 已就绪（${usedCdn} + ${label} · iOS CPU）`, 'ok');
+          setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · iOS CPU）`, 'ok');
         } else {
           try {
             poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('GPU'));
-            setModelBar(`✅ 已就绪（${usedCdn} + ${label} · GPU）`, 'ok');
+            setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · GPU）`, 'ok');
           } catch {
             poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('CPU'));
-            setModelBar(`✅ 已就绪（${usedCdn} + ${label} · CPU）`, 'ok');
+            setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · CPU）`, 'ok');
           }
         }
         if (lastSource) analyzeStaticImage(lastSource);
@@ -433,7 +475,7 @@
         if (!hasMotionSensor) btnFreeze.disabled = false;
         requestAnimationFrame(previewLoop);
         setStatus('摄像头已开启，请对准受测者背面并保持手机水平。');
-      } catch (err) {
+      } catch {
         setStatus('无法开启摄像头：请确认使用 HTTPS 网址并授予相机权限。', 'warn');
       }
     });
@@ -484,7 +526,7 @@
       analyzeStaticImage(frozenCanvas);
     });
 
-    // 手动标点兜底（离线或模型未就绪时也可直接测角）
+    // 手动标点兜底
     btnManual.addEventListener('click', () => {
       if (stream && !isFrozen) {
         isFrozen = true;
