@@ -239,43 +239,62 @@
       ctx.restore();
     }
 
-    // 2. 优先加载同目录本地模型 ./pose_landmarker_lite.task（免 VPN），不存在时自动回退官方 CDN
-    async function resolveModelPath() {
-      const localPath = './pose_landmarker_lite.task';
-      const remotePath =
-        'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
-      try {
-        const res = await fetch(localPath, { method: 'HEAD' });
-        if (res.ok) return { path: localPath, label: '本地模型' };
-      } catch (_) {}
-      return { path: remotePath, label: '云端模型' };
-    }
-
+// 2. 分步加载 + 二进制直读本地模型 + iOS 强制 CPU 防死锁
     async function loadPoseModel() {
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
       try {
+        setStatus('1/4 正在加载 MediaPipe 核心脚本…');
         const mp = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/vision_bundle.mjs');
+
+        setStatus('2/4 正在初始化 WASM 引擎…');
         const vision = await mp.FilesetResolver.forVisionTasks(
           'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm'
         );
-        const { path: modelAssetPath, label } = await resolveModelPath();
+
+        setStatus('3/4 正在读取本地模型 pose_landmarker_lite.task…');
+        const localUrl = new URL('./pose_landmarker_lite.task', window.location.href).href;
+        let baseOptions;
+        let label = '本地模型';
+        const res = await fetch(localUrl);
+        if (res.ok) {
+          const buf = new Uint8Array(await res.arrayBuffer());
+          const mb = (buf.byteLength / 1024 / 1024).toFixed(1);
+          setStatus(`4/4 本地模型已读取 (${mb} MB)，正在启动引擎…`);
+          baseOptions = { modelAssetBuffer: buf };
+        } else {
+          label = '云端模型';
+          setStatus('4/4 本地模型未找到，尝试从云端初始化…', 'warn');
+          baseOptions = {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task'
+          };
+        }
+
         const makeOpts = (delegate) => ({
-          baseOptions: { modelAssetPath, delegate },
+          baseOptions: { ...baseOptions, delegate },
           runningMode: 'IMAGE',
           numPoses: 1,
           minPoseDetectionConfidence: 0.5,
           minPosePresenceConfidence: 0.5
         });
-        try {
-          poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('GPU'));
-          setStatus(`模型已就绪（${label} · GPU 加速），可开启摄像头或上传背面照。`, 'ok');
-        } catch {
+
+        if (isIOS) {
+          // iPhone 直接用 CPU，避免 iOS WebKit 上 GPU delegate 假死
           poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('CPU'));
-          setStatus(`模型已就绪（${label} · CPU 兼容），可开启摄像头或上传背面照。`, 'ok');
+          setStatus(`模型已就绪（${label} · iOS CPU 模式），可开启摄像头或定格分析。`, 'ok');
+        } else {
+          try {
+            poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('GPU'));
+            setStatus(`模型已就绪（${label} · GPU 加速），可开启摄像头或定格分析。`, 'ok');
+          } catch {
+            poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('CPU'));
+            setStatus(`模型已就绪（${label} · CPU 兼容），可开启摄像头或定格分析。`, 'ok');
+          }
         }
         if (lastSource) analyzeStaticImage(lastSource);
       } catch (err) {
         console.error(err);
-        setStatus('模型加载失败：请确认已上传 pose_landmarker_lite.task 或检查网络。', 'warn');
+        setStatus(`模型加载失败：${err?.message || err}`, 'warn');
       }
     }
 
