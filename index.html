@@ -388,31 +388,73 @@
       }
     });
 
-    // 5. 重力加速度矢量水平仪（修复竖持拍照死锁）
-    function handleMotion(e) {
+    // 5. 重力矢量水平仪（优先 devicemotion，自动兼容 deviceorientation 兜底 + 1.5 秒无数据诊断）
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    let hasOrientationSensor = false;
+    let sensorCheckTimer = null;
+
+    function updateTiltUI(rawDeg, label = '水平仪') {
+      smoothedTilt = smoothedTilt * 0.7 + rawDeg * 0.3;
+      const isLevel = Math.abs(smoothedTilt) <= 1.5;
+      levelText.textContent = `${label}：${smoothedTilt.toFixed(1)}°（${isLevel ? '达标' : '请调平'}）`;
+      if (stream && !isFrozen) btnFreeze.disabled = !isLevel;
+      if (sensorCheckTimer) { clearTimeout(sensorCheckTimer); sensorCheckTimer = null; }
+    }
+
+    // 首选：重力加速度矢量（竖持拍照不死锁）
+    window.addEventListener('devicemotion', (e) => {
       const g = e.accelerationIncludingGravity;
       if (!g || typeof g.x !== 'number' || typeof g.y !== 'number') return;
       if (Math.hypot(g.x, g.y) > 2.5) {
         hasMotionSensor = true;
         const rawDeg = (Math.atan2(g.x, Math.max(0.2, Math.abs(g.y))) * 180) / Math.PI;
-        smoothedTilt = smoothedTilt * 0.7 + rawDeg * 0.3;
-        const isLevel = Math.abs(smoothedTilt) <= 1.5;
-        levelText.textContent = `水平仪：${smoothedTilt.toFixed(1)}°（${isLevel ? '达标' : '请调平'}）`;
-        if (stream && !isFrozen) btnFreeze.disabled = !isLevel;
+        updateTiltUI(rawDeg, '水平仪');
       }
+    });
+
+    // 兜底：若部分安卓浏览器禁用 devicemotion 但放行了方向传感器，自动接管
+    window.addEventListener('deviceorientation', (e) => {
+      if (hasMotionSensor) return;
+      if (typeof e.gamma === 'number' && !Number.isNaN(e.gamma)) {
+        hasOrientationSensor = true;
+        updateTiltUI(e.gamma, '水平仪(兜底)');
+      }
+    });
+
+    function startSensorCheck() {
+      if (sensorCheckTimer) clearTimeout(sensorCheckTimer);
+      sensorCheckTimer = setTimeout(() => {
+        if (hasMotionSensor || hasOrientationSensor) return;
+        if (isMobile) {
+          levelText.textContent = '水平仪：浏览器未授权';
+          setStatus('1.5 秒内未收到传感器数据：请点地址栏锁图标开启“运动传感器/陀螺仪”权限，或换用 Chrome 打开（已临时解锁定格）。', 'warn');
+        } else {
+          levelText.textContent = '水平仪：电脑端跳过';
+          setStatus('检测到电脑端（无重力传感器），已直接开放定格按钮。');
+        }
+        if (stream && !isFrozen) btnFreeze.disabled = false;
+      }, 1500);
     }
-    window.addEventListener('devicemotion', handleMotion);
 
     btnLevel.addEventListener('click', async () => {
       if (typeof DeviceMotionEvent?.requestPermission === 'function') {
         try {
           const perm = await DeviceMotionEvent.requestPermission();
-          setStatus(perm === 'granted' ? 'iOS 水平仪已开启。' : '水平仪权限被拒绝。', perm === 'granted' ? 'ok' : 'warn');
+          if (perm === 'granted') {
+            setStatus('iOS 水平仪已授权，正在等待传感器读数…', 'ok');
+            startSensorCheck();
+          } else {
+            setStatus('水平仪权限被拒绝，请在 Safari 设置中允许“动作与方向访问”。', 'warn');
+          }
         } catch (err) {
           setStatus('iOS 水平仪授权失败，请确认使用 HTTPS 网址打开。', 'warn');
         }
+      } else if (isMobile) {
+        setStatus('正在检测手机重力/方向传感器，请轻轻晃动手机…');
+        startSensorCheck();
       } else {
-        setStatus('水平仪监听已就绪（电脑端无陀螺仪，已开放定格按钮）。');
+        levelText.textContent = '水平仪：电脑端跳过';
+        setStatus('检测到电脑端（无重力传感器），已直接开放定格按钮。');
         if (stream && !isFrozen) btnFreeze.disabled = false;
       }
     });
