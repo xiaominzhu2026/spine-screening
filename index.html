@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 脊柱侧弯初筛工具 · 第 3–4 周实拍版</title>
+  <title>AI 脊柱侧弯初筛工具 · 第 5–6 周完整版</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -39,17 +39,43 @@
       border-radius: 6px;
       background: #e0f2fe;
       color: #0369a1;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
     .status.warn { background: #fef3c7; color: #92400e; }
     .status.ok { background: #dcfce7; color: #166534; }
+
+    /* 模式 A / B 切换栏 */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 4px;
+      border-radius: 9px;
+      margin-bottom: 8px;
+    }
+    .mode-tab {
+      background: transparent;
+      color: #334155;
+      border: none;
+      padding: 8px 6px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mode-tab.active {
+      background: #0f766e;
+      color: #ffffff;
+    }
+
     .meta-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
       font-size: 12px;
       color: #475569;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
       gap: 6px;
     }
     .pill {
@@ -62,13 +88,28 @@
     }
     .pill.manual { background: #fef3c7; color: #92400e; }
     .pill.auto { background: #ccfbf1; color: #0f766e; }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #334155;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+    }
+    .check-row input { width: 15px; height: 15px; accent-color: #0f766e; }
+
     .controls {
       margin: 0 0 8px 0;
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
     }
-    button, label.btn {
+    button.act, label.btn {
       text-align: center;
       background: #0f766e;
       color: #fff;
@@ -82,9 +123,31 @@
     button.secondary { background: #334155; }
     button.freeze { background: #0284c7; }
     button.manual-btn { background: #b45309; }
+    button.export-btn { background: #0f766e; width: 100%; margin-top: 8px; padding: 11px; font-size: 14px; }
     button:disabled { background: #94a3b8; cursor: not-allowed; }
     label.upload-btn { grid-column: span 2; background: #475569; padding: 8px; font-size: 12.5px; }
     input[type="file"] { display: none; }
+
+    /* 亚当斯前屈微调滑块区 */
+    .adams-panel {
+      display: none;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .adams-panel.show { display: block; }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 4px 0;
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: #0f766e; }
+
     .canvas-wrap {
       width: 100%;
       display: flex;
@@ -97,12 +160,13 @@
       width: auto;
       max-width: 100%;
       height: auto;
-      max-height: 50vh;
+      max-height: 48vh;
       aspect-ratio: 3 / 4;
       background: #0f172a;
       display: block;
       touch-action: pan-y;
     }
+
     .cards {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -117,7 +181,22 @@
       text-align: center;
     }
     .card .k { font-size: 11px; color: #475569; }
-    .card .v { font-size: 17px; font-weight: 700; color: #0f766e; margin-top: 3px; }
+    .card .v { font-size: 16.5px; font-weight: 700; color: #0f766e; margin-top: 3px; }
+
+    /* 分级评估建议卡 */
+    .assess-card {
+      margin-top: 8px;
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      border-left: 4px solid #0f766e;
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .assess-card.mid { background: #fffbeb; border-color: #fde68a; border-left-color: #d97706; }
+    .assess-card.high { background: #fef2f2; border-color: #fecaca; border-left-color: #dc2626; }
+    .assess-title { font-weight: 700; margin-bottom: 3px; }
   </style>
 </head>
 <body>
@@ -127,7 +206,18 @@
     </div>
 
     <div id="modelBar" class="model-bar">模型状态：准备加载…</div>
-    <div id="status" class="status">可先开启摄像头或上传照片，等待模型就绪后自动检测。</div>
+    <div id="status" class="status">请选择拍摄模式：站立背面照（模式 A）或亚当斯前屈 90°（模式 B）。</div>
+
+    <!-- 模式 A / 模式 B 严格隔离 -->
+    <div class="mode-tabs">
+      <button id="tabStanding" class="mode-tab active" type="button">模式 A：站立背面</button>
+      <button id="tabAdams" class="mode-tab" type="button">模式 B：亚当斯前屈</button>
+    </div>
+
+    <label class="check-row">
+      <input id="chkGrowthPeak" type="checkbox" />
+      <span>受测者处于 10–16 岁生长发育高峰期（报告中补充复核提醒）</span>
+    </label>
 
     <div class="meta-row">
       <span id="levelText">水平仪：未启用</span>
@@ -135,12 +225,24 @@
     </div>
 
     <div class="controls">
-      <button id="btnCam" type="button">开启后置摄像头</button>
-      <button id="btnLevel" type="button" class="secondary">启用手机水平仪</button>
-      <button id="btnFreeze" type="button" class="freeze" disabled>定格分析</button>
-      <button id="btnManual" type="button" class="manual-btn">手动标点兜底</button>
-      <label class="btn upload-btn" for="fileInput">或直接上传站立背面照</label>
+      <button id="btnCam" class="act" type="button">开启后置摄像头</button>
+      <button id="btnLevel" class="act secondary" type="button">启用手机水平仪</button>
+      <button id="btnFreeze" class="act freeze" type="button" disabled>定格分析</button>
+      <button id="btnManual" class="act manual-btn" type="button">手动标点兜底</button>
+      <label id="uploadLabel" class="btn upload-btn" for="fileInput">或直接上传站立背面照</label>
       <input id="fileInput" type="file" accept="image/*" />
+    </div>
+
+    <!-- 模式 B 专用：色差阈值与中轴微调滑块 -->
+    <div id="adamsPanel" class="adams-panel">
+      <div class="slider-row">
+        <span>背景色差阈值：<strong id="threshVal">35</strong></span>
+        <input id="rngThresh" type="range" min="15" max="80" value="35" />
+      </div>
+      <div class="slider-row">
+        <span>中轴左右微调：<strong id="midVal">0</strong> px</span>
+        <input id="rngMid" type="range" min="-60" max="60" value="0" />
+      </div>
     </div>
 
     <video id="video" playsinline muted style="display:none;"></video>
@@ -149,14 +251,23 @@
     </div>
 
     <div class="cards">
-      <div class="card"><div class="k">双肩倾角(估算)</div><div id="mShoulder" class="v">--</div></div>
-      <div class="card"><div class="k">肩–髋成对夹角</div><div id="mBraced" class="v">--</div></div>
-      <div class="card"><div class="k">躯干偏移率</div><div id="mShift" class="v">--</div></div>
+      <div class="card"><div id="k1" class="k">双肩倾角(估算)</div><div id="v1" class="v">--</div></div>
+      <div class="card"><div id="k2" class="k">肩–髋成对夹角</div><div id="v2" class="v">--</div></div>
+      <div class="card"><div id="k3" class="k">躯干偏移率</div><div id="v3" class="v">--</div></div>
     </div>
+
+    <div id="assessCard" class="assess-card" style="display:none;">
+      <div id="assessTitle" class="assess-title"></div>
+      <div id="assessAdvice"></div>
+    </div>
+
+    <button id="btnExport" class="act export-btn" type="button" disabled>导出高清医生可读报告图 (PNG)</button>
   </div>
 
   <script type="module">
-    import { computeStandingMetrics, checkConfidence } from './geometry.js';
+    import { computeStandingMetrics, checkConfidence, assessStanding, assessAdams } from './geometry.js';
+    import { extractAdamsContour } from './adams.js';
+    import { exportDoctorReportPNG } from './report.js';
 
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
@@ -166,13 +277,28 @@
     const levelText = document.getElementById('levelText');
     const sourceBadge = document.getElementById('sourceBadge');
     const fileInput = document.getElementById('fileInput');
+    const uploadLabel = document.getElementById('uploadLabel');
     const btnCam = document.getElementById('btnCam');
     const btnLevel = document.getElementById('btnLevel');
     const btnFreeze = document.getElementById('btnFreeze');
     const btnManual = document.getElementById('btnManual');
+    const btnExport = document.getElementById('btnExport');
+    const tabStanding = document.getElementById('tabStanding');
+    const tabAdams = document.getElementById('tabAdams');
+    const adamsPanel = document.getElementById('adamsPanel');
+    const rngThresh = document.getElementById('rngThresh');
+    const rngMid = document.getElementById('rngMid');
+    const threshVal = document.getElementById('threshVal');
+    const midVal = document.getElementById('midVal');
+    const chkGrowthPeak = document.getElementById('chkGrowthPeak');
+    const assessCard = document.getElementById('assessCard');
+    const assessTitle = document.getElementById('assessTitle');
+    const assessAdvice = document.getElementById('assessAdvice');
 
     const frozenCanvas = document.createElement('canvas');
     const liveCanvas = document.createElement('canvas');
+
+    let currentMode = 'standing'; // 'standing' | 'adams'
     let poseLandmarker = null;
     let stream = null;
     let isFrozen = false;
@@ -181,9 +307,10 @@
 
     let lastSource = null;
     let currentPts = null;
+    let lastMetricsList = null;
+    let lastAssessment = null;
     let dataSource = 'auto';
     let draggingKey = null;
-
     let smoothedTilt = 0;
     let hasMotionSensor = false;
 
@@ -208,6 +335,63 @@
       }
     }
 
+    function renderAssessment(assess) {
+      lastAssessment = assess;
+      if (!assess) {
+        assessCard.style.display = 'none';
+        btnExport.disabled = true;
+        return;
+      }
+      assessCard.style.display = 'block';
+      assessCard.className = `assess-card ${assess.level}`;
+      assessTitle.textContent = `初筛参考：${assess.title}`;
+      assessAdvice.textContent = assess.advice;
+      btnExport.disabled = false;
+    }
+
+    function resetResults() {
+      currentPts = null;
+      lastMetricsList = null;
+      ['v1', 'v2', 'v3'].forEach((id) => (document.getElementById(id).textContent = '--'));
+      sourceBadge.textContent = '数据来源：等待检测';
+      sourceBadge.className = 'pill';
+      renderAssessment(null);
+    }
+
+    // 模式切换（严格清空旧模式记录，绝不混测）
+    function switchMode(mode) {
+      currentMode = mode;
+      tabStanding.classList.toggle('active', mode === 'standing');
+      tabAdams.classList.toggle('active', mode === 'adams');
+      adamsPanel.classList.toggle('show', mode === 'adams');
+      btnManual.style.display = mode === 'standing' ? 'block' : 'none';
+      btnFreeze.style.gridColumn = mode === 'adams' ? 'span 2' : 'auto';
+      uploadLabel.textContent = mode === 'standing' ? '或直接上传站立背面照' : '或直接上传前屈 90° 背面照';
+
+      document.getElementById('k1').textContent = mode === 'standing' ? '双肩倾角(估算)' : '左右高度差 (Δh%)';
+      document.getElementById('k2').textContent = mode === 'standing' ? '肩–髋成对夹角' : '面积不对称 (%)';
+      document.getElementById('k3').textContent = mode === 'standing' ? '躯干偏移率' : '偏高一侧';
+
+      lastSource = null;
+      resetResults();
+      if (stream && isFrozen) {
+        isFrozen = false;
+        btnFreeze.textContent = '定格分析';
+        requestAnimationFrame(previewLoop);
+      } else if (!stream) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      setStatus(
+        mode === 'standing'
+          ? '已切换到【模式 A：站立背面】，请拍摄或上传清晰站立背面照。'
+          : '已切换到【模式 B：亚当斯前屈 90°】，纯像素轮廓算法离线可用，请拍摄或上传前屈背面照。'
+      );
+    }
+
+    tabStanding.addEventListener('click', () => switchMode('standing'));
+    tabAdams.addEventListener('click', () => switchMode('adams'));
+
     function withTimeout(promise, ms, label) {
       return Promise.race([
         promise,
@@ -222,10 +406,8 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       if (!sw || !sh) return { dx: 0, dy: 0, dw: canvas.width, dh: canvas.height };
       const scale = Math.min(canvas.width / sw, canvas.height / sh);
-      const dw = sw * scale;
-      const dh = sh * scale;
-      const dx = (canvas.width - dw) / 2;
-      const dy = (canvas.height - dh) / 2;
+      const dw = sw * scale, dh = sh * scale;
+      const dx = (canvas.width - dw) / 2, dy = (canvas.height - dh) / 2;
       ctx.drawImage(src, dx, dy, dw, dh);
       return { dx, dy, dw, dh };
     }
@@ -236,9 +418,7 @@
       ctx.lineWidth = 2;
       ctx.setLineDash([8, 6]);
       const gw = box.dw * 0.56, gh = box.dh * 0.62;
-      const gx = box.dx + (box.dw - gw) / 2;
-      const gy = box.dy + (box.dh - gh) / 2;
-      ctx.strokeRect(gx, gy, gw, gh);
+      ctx.strokeRect(box.dx + (box.dw - gw) / 2, box.dy + (box.dh - gh) / 2, gw, gh);
       ctx.beginPath();
       ctx.moveTo(box.dx + box.dw / 2, box.dy);
       ctx.lineTo(box.dx + box.dw / 2, box.dy + box.dh);
@@ -257,11 +437,8 @@
       ctx.restore();
     }
 
-    // 读取响应流并实时显示下载 MB 与百分比
     async function readResponseWithProgress(res) {
-      if (!res.body || !res.body.getReader) {
-        return new Uint8Array(await res.arrayBuffer());
-      }
+      if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
       const total = Number(res.headers.get('content-length')) || 5800000;
       const reader = res.body.getReader();
       const chunks = [];
@@ -280,7 +457,6 @@
       return buf;
     }
 
-    // 三线路引擎切换 + Fastly 加速仓库模型 + iOS CPU 模式
     async function loadPoseModel() {
       const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
       const cdns = [
@@ -288,7 +464,6 @@
         { name: 'Unpkg',    base: 'https://unpkg.com/@mediapipe/tasks-vision@0.10.8' },
         { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8' }
       ];
-
       let mp = null, vision = null, usedCdn = '';
       for (const c of cdns) {
         try {
@@ -298,13 +473,10 @@
           vision = await withTimeout(mp.FilesetResolver.forVisionTasks(`${c.base}/wasm`), 8000, 'WASM');
           usedCdn = c.name;
           break;
-        } catch (e) {
-          console.warn(`${c.name} 失败:`, e.message);
-        }
+        } catch (e) { console.warn(`${c.name} 失败:`, e.message); }
       }
-
       if (!mp || !vision) {
-        setModelBar('3 个引擎线路均超时（请切 5G 或点“手动标点兜底”）', 'warn');
+        setModelBar('引擎超时（模式 B 亚当斯前屈与手动标点仍可离线使用）', 'warn');
         return;
       }
 
@@ -313,9 +485,7 @@
         const fastlyModelUrl =
           'https://fastly.jsdelivr.net/gh/xiaominzhu2026/spine-screening@main/pose_landmarker_lite.task';
         const localUrl = new URL('./pose_landmarker_lite.task', window.location.href).href;
-
-        let res;
-        let modelSrc = 'Fastly加速';
+        let res, modelSrc = 'Fastly加速';
         try {
           res = await withTimeout(fetch(fastlyModelUrl), 10000, 'Fastly模型');
           if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -324,15 +494,10 @@
           setModelBar('3/4 切换 GitHub 直连下载模型…');
           res = await withTimeout(fetch(localUrl), 15000, 'GitHub直连');
         }
-
-        if (!res.ok) throw new Error(`模型下载失败 HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const buf = await readResponseWithProgress(res);
-        if (buf.byteLength < 100000) {
-          setModelBar(`模型文件异常（仅 ${Math.round(buf.byteLength / 1024)} KB），请重新上传 5.6MB 文件`, 'warn');
-          return;
-        }
+        setModelBar(`4/4 模型已下载 (${(buf.byteLength / 1048576).toFixed(1)} MB)，启动中…`);
 
-        setModelBar(`4/4 模型已下载 (${(buf.byteLength / 1048576).toFixed(1)} MB)，启动引擎…`);
         const makeOpts = (delegate) => ({
           baseOptions: { modelAssetBuffer: buf, delegate },
           runningMode: 'IMAGE',
@@ -340,7 +505,6 @@
           minPoseDetectionConfidence: 0.5,
           minPosePresenceConfidence: 0.5
         });
-
         if (isIOS) {
           poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('CPU'));
           setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · iOS CPU）`, 'ok');
@@ -353,24 +517,27 @@
             setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · CPU）`, 'ok');
           }
         }
-        if (lastSource) analyzeStaticImage(lastSource);
+        if (lastSource && currentMode === 'standing') analyzeStaticImage(lastSource);
       } catch (err) {
-        console.error(err);
         setModelBar(`初始化失败：${err?.message || err}`, 'warn');
       }
     }
 
+    // 统一分析入口：根据模式 A / B 分别调度
     function analyzeStaticImage(src) {
       lastSource = src;
+      if (currentMode === 'adams') {
+        runAdamsAnalysis(src, false);
+        return;
+      }
       const box = drawImageContain(src);
       if (!poseLandmarker) {
-        setStatus('图片已暂存，等待上方模型变绿后自动检测（也可点“手动标点兜底”）。', 'warn');
+        setStatus('图片已暂存，等待上方模型变绿后自动检测（或点“手动标点兜底”）。', 'warn');
         return;
       }
       const res = poseLandmarker.detect(src);
       if (!res.landmarks || res.landmarks.length === 0) {
-        currentPts = null;
-        resetMetrics();
+        resetResults();
         setStatus('未检测到人体姿态，请更换清晰站立背面照或点“手动标点兜底”。', 'warn');
         return;
       }
@@ -385,17 +552,18 @@
 
       currentPts = { ls, rs, lh, rh };
       updateSourceBadge('auto');
-      renderStaticAndMetrics();
+      renderStandingOverlayAndMetrics();
 
       const conf = checkConfidence([ls, rs, lh, rh], 0.5);
-      if (!conf.ok) {
-        setStatus(`关键点不确定（最低置信度 ${conf.minVis} < 0.5），请拖动圆点微调。`, 'warn');
-      } else {
-        setStatus(`检测完成（最低置信度 ${conf.minVis}），可拖动 4 个圆点微调。`, 'ok');
-      }
+      setStatus(
+        conf.ok
+          ? `站立检测完成（最低置信度 ${conf.minVis}），可拖动圆点微调或导出报告。`
+          : `关键点不确定（最低置信度 ${conf.minVis} < 0.5），请拖动圆点微调。`,
+        conf.ok ? 'ok' : 'warn'
+      );
     }
 
-    function renderStaticAndMetrics() {
+    function renderStandingOverlayAndMetrics() {
       if (!lastSource || !currentPts) return;
       drawImageContain(lastSource);
       const { ls, rs, lh, rh } = currentPts;
@@ -413,23 +581,104 @@
       });
 
       const m = computeStandingMetrics(ls, rs, lh, rh);
-      document.getElementById('mShoulder').textContent = `${m.shoulderDeg}°`;
-      document.getElementById('mBraced').textContent = `${m.bracedDeg}°`;
-      document.getElementById('mShift').textContent = `${m.trunkShiftPct}%`;
+      document.getElementById('v1').textContent = `${m.shoulderDeg}°`;
+      document.getElementById('v2').textContent = `${m.bracedDeg}°`;
+      document.getElementById('v3').textContent = `${m.trunkShiftPct}%`;
+      lastMetricsList = [
+        { label: '双肩倾角(照片估算)', value: `${m.shoulderDeg}°` },
+        { label: '肩–髋成对夹角', value: `${m.bracedDeg}°` },
+        { label: '躯干水平偏移率', value: `${m.trunkShiftPct}%` }
+      ];
+      renderAssessment(assessStanding(m, chkGrowthPeak.checked));
     }
 
-    function resetMetrics() {
-      ['mShoulder', 'mBraced', 'mShift'].forEach((id) => (document.getElementById(id).textContent = '--'));
-      sourceBadge.textContent = '数据来源：等待检测';
-      sourceBadge.className = 'pill';
+    // 模式 B：亚当斯前屈轮廓提取与绘制
+    function runAdamsAnalysis(src, isManualAdjust = false) {
+      const box = drawImageContain(src);
+      const thresh = Number(rngThresh.value);
+      const midOff = Number(rngMid.value);
+      const res = extractAdamsContour(ctx, box, thresh, midOff);
+
+      if (!res.ok) {
+        resetResults();
+        setStatus(res.reason, 'warn');
+        return;
+      }
+
+      // 绘制左右半区背部上缘轮廓线（左蓝、右橙）与中轴线
+      ctx.save();
+      ctx.lineWidth = 4;
+      for (const side of ['left', 'right']) {
+        const pts = res.points.filter((p) => p.side === side);
+        if (pts.length < 2) continue;
+        ctx.strokeStyle = side === 'left' ? '#38bdf8' : '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#14b8a6';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(res.midX, box.dy);
+      ctx.lineTo(res.midX, box.dy + box.dh);
+      ctx.stroke();
+      ctx.restore();
+
+      updateSourceBadge(isManualAdjust || midOff !== 0 ? 'manual' : 'auto');
+      document.getElementById('v1').textContent = `${res.heightDiffPct}%`;
+      document.getElementById('v2').textContent = `${res.areaAsymPct}%`;
+      document.getElementById('v3').textContent = res.higherSide;
+
+      lastMetricsList = [
+        { label: '左右最高点差(Δh%)', value: `${res.heightDiffPct}%` },
+        { label: '半区面积不对称', value: `${res.areaAsymPct}%` },
+        { label: '偏高一侧方向', value: res.higherSide }
+      ];
+      renderAssessment(assessAdams(res, chkGrowthPeak.checked));
+      setStatus(`前屈轮廓提取完成（背宽 ${res.backWidth}px），可微调上方滑块贴合边缘。`, 'ok');
     }
 
-    // 实时预览（iOS 转画小画布检测，避免 detect(video) 失效）
+    // 滑块与发育高峰期勾选实时响应
+    rngThresh.addEventListener('input', () => {
+      threshVal.textContent = rngThresh.value;
+      if (lastSource && currentMode === 'adams') runAdamsAnalysis(lastSource, true);
+    });
+    rngMid.addEventListener('input', () => {
+      midVal.textContent = rngMid.value;
+      if (lastSource && currentMode === 'adams') runAdamsAnalysis(lastSource, true);
+    });
+    chkGrowthPeak.addEventListener('change', () => {
+      if (currentMode === 'standing' && currentPts) renderStandingOverlayAndMetrics();
+      if (currentMode === 'adams' && lastSource) runAdamsAnalysis(lastSource, dataSource === 'manual');
+    });
+
+    // 导出 2 倍高清医生可读 PNG 报告
+    btnExport.addEventListener('click', () => {
+      if (!lastMetricsList || !lastAssessment) return;
+      exportDoctorReportPNG({
+        sourceCanvas: canvas,
+        modeLabel: currentMode === 'standing' ? '模式 A：站立背面照' : '模式 B：亚当斯前屈 90°',
+        sourceType: dataSource,
+        metricsList: lastMetricsList,
+        uncertaintyNote:
+          currentMode === 'standing'
+            ? '真人站立照片估算不确定度约 ±2–3°（平面标定板 ≤ 2°）'
+            : '前屈轮廓百分比估算不确定度约 ±4–7%（受背景与光照影响）',
+        assessment: lastAssessment
+      });
+      setStatus('高清医生可读 PNG 报告已生成并保存至本地（零上传）。', 'ok');
+    });
+
+    // 实时预览循环
     function previewLoop(ts) {
       if (!stream || isFrozen) return;
       const box = drawImageContain(video);
       drawGuideFrame(box);
-      if (!poseLandmarker) {
+      if (currentMode === 'adams') {
+        drawStatusPill('模式 B：对准俯身 90° 背部后定格', true);
+      } else if (!poseLandmarker) {
         drawStatusPill('⏳ 等待上方模型加载…', false);
       } else {
         if (ts - lastDetectTime > 250 && video.videoWidth > 0) {
@@ -442,9 +691,7 @@
             liveCanvas.getContext('2d').drawImage(video, 0, 0, targetW, targetH);
             const res = poseLandmarker.detect(liveCanvas);
             livePoseOk = Boolean(res.landmarks && res.landmarks.length > 0);
-          } catch (err) {
-            console.warn('实时检测跳过:', err);
-          }
+          } catch {}
         }
         drawStatusPill(livePoseOk ? '● 已识别到人体姿态' : '○ 未检测到真人', livePoseOk);
       }
@@ -454,8 +701,7 @@
     btnCam.addEventListener('click', async () => {
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
-        stream = null;
-        isFrozen = false;
+        stream = null; isFrozen = false;
         btnCam.textContent = '开启后置摄像头';
         btnFreeze.disabled = true;
         setStatus('已关闭摄像头。');
@@ -463,13 +709,12 @@
       }
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false
+          video: { facingMode: { ideal: 'environment' } }, audio: false
         });
         video.srcObject = stream;
         await video.play();
         isFrozen = false;
-        currentPts = null;
+        resetResults();
         btnCam.textContent = '关闭摄像头';
         btnFreeze.textContent = '定格分析';
         if (!hasMotionSensor) btnFreeze.disabled = false;
@@ -480,7 +725,6 @@
       }
     });
 
-    // 重力加速度矢量水平仪
     window.addEventListener('devicemotion', (e) => {
       const g = e.accelerationIncludingGravity;
       if (!g || typeof g.x !== 'number' || typeof g.y !== 'number') return;
@@ -499,21 +743,18 @@
         try {
           const perm = await DeviceMotionEvent.requestPermission();
           setStatus(perm === 'granted' ? 'iOS 水平仪已开启。' : '水平仪权限被拒绝。', perm === 'granted' ? 'ok' : 'warn');
-        } catch {
-          setStatus('iOS 水平仪授权失败，请确认使用 HTTPS 网址。', 'warn');
-        }
+        } catch { setStatus('iOS 水平仪授权失败。', 'warn'); }
       } else {
         setStatus('水平仪监听已就绪。');
         if (stream && !isFrozen) btnFreeze.disabled = false;
       }
     });
 
-    // 定格分析 / 恢复预览
     btnFreeze.addEventListener('click', () => {
       if (!stream) return;
       if (isFrozen) {
         isFrozen = false;
-        currentPts = null;
+        resetResults();
         btnFreeze.textContent = '定格分析';
         requestAnimationFrame(previewLoop);
         return;
@@ -526,8 +767,8 @@
       analyzeStaticImage(frozenCanvas);
     });
 
-    // 手动标点兜底
     btnManual.addEventListener('click', () => {
+      if (currentMode !== 'standing') return;
       if (stream && !isFrozen) {
         isFrozen = true;
         frozenCanvas.width = video.videoWidth;
@@ -541,63 +782,9 @@
         return;
       }
       currentPts = {
-        ls: { x: 210, y: 260, visibility: 1 },
-        rs: { x: 390, y: 260, visibility: 1 },
-        lh: { x: 230, y: 520, visibility: 1 },
-        rh: { x: 370, y: 520, visibility: 1 }
+        ls: { x: 210, y: 260, visibility: 1 }, rs: { x: 390, y: 260, visibility: 1 },
+        lh: { x: 230, y: 520, visibility: 1 }, rh: { x: 370, y: 520, visibility: 1 }
       };
       updateSourceBadge('manual');
-      renderStaticAndMetrics();
-      setStatus('已进入手动标点模式，请拖动 4 个圆点对准双肩与双髋。', 'ok');
-    });
-
-    // 触屏与鼠标拖拽
-    function getCanvasPos(e) {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((e.clientX - rect.left) / rect.width) * canvas.width,
-        y: ((e.clientY - rect.top) / rect.height) * canvas.height
-      };
-    }
-
-    canvas.addEventListener('pointerdown', (e) => {
-      if (!currentPts) return;
-      const pos = getCanvasPos(e);
-      for (const key of ['ls', 'rs', 'lh', 'rh']) {
-        if (Math.hypot(currentPts[key].x - pos.x, currentPts[key].y - pos.y) <= 26) {
-          draggingKey = key;
-          canvas.style.touchAction = 'none';
-          canvas.setPointerCapture(e.pointerId);
-          break;
-        }
-      }
-    });
-
-    canvas.addEventListener('pointermove', (e) => {
-      if (!draggingKey || !currentPts) return;
-      const pos = getCanvasPos(e);
-      currentPts[draggingKey].x = pos.x;
-      currentPts[draggingKey].y = pos.y;
-      updateSourceBadge('manual');
-      renderStaticAndMetrics();
-    });
-
-    const endDrag = () => { draggingKey = null; canvas.style.touchAction = 'pan-y'; };
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
-
-    fileInput.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      if (stream) { isFrozen = true; btnFreeze.textContent = '恢复实时预览'; }
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => { URL.revokeObjectURL(url); analyzeStaticImage(img); };
-      img.src = url;
-      fileInput.value = '';
-    });
-
-    loadPoseModel();
-  </script>
-</body>
-</html>
+      renderStandingOverlayAndMetrics();
+      setStatus('已进入手动标点模式，请拖动 4 个圆
