@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 脊柱侧弯初筛工具 · 第 5–6 周完整版</title>
+  <title>AI 脊柱侧弯初筛工具 · 单文件完整版</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -44,7 +44,6 @@
     .status.warn { background: #fef3c7; color: #92400e; }
     .status.ok { background: #dcfce7; color: #166534; }
 
-    /* 模式 A / B 切换栏 */
     .mode-tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -64,10 +63,7 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .mode-tab.active {
-      background: #0f766e;
-      color: #ffffff;
-    }
+    .mode-tab.active { background: #0f766e; color: #ffffff; }
 
     .meta-row {
       display: flex;
@@ -128,7 +124,6 @@
     label.upload-btn { grid-column: span 2; background: #475569; padding: 8px; font-size: 12.5px; }
     input[type="file"] { display: none; }
 
-    /* 亚当斯前屈微调滑块区 */
     .adams-panel {
       display: none;
       background: #ffffff;
@@ -183,7 +178,6 @@
     .card .k { font-size: 11px; color: #475569; }
     .card .v { font-size: 16.5px; font-weight: 700; color: #0f766e; margin-top: 3px; }
 
-    /* 分级评估建议卡 */
     .assess-card {
       margin-top: 8px;
       background: #f0fdfa;
@@ -208,7 +202,6 @@
     <div id="modelBar" class="model-bar">模型状态：准备加载…</div>
     <div id="status" class="status">请选择拍摄模式：站立背面照（模式 A）或亚当斯前屈 90°（模式 B）。</div>
 
-    <!-- 模式 A / 模式 B 严格隔离 -->
     <div class="mode-tabs">
       <button id="tabStanding" class="mode-tab active" type="button">模式 A：站立背面</button>
       <button id="tabAdams" class="mode-tab" type="button">模式 B：亚当斯前屈</button>
@@ -233,7 +226,6 @@
       <input id="fileInput" type="file" accept="image/*" />
     </div>
 
-    <!-- 模式 B 专用：色差阈值与中轴微调滑块 -->
     <div id="adamsPanel" class="adams-panel">
       <div class="slider-row">
         <span>背景色差阈值：<strong id="threshVal">35</strong></span>
@@ -264,11 +256,249 @@
     <button id="btnExport" class="act export-btn" type="button" disabled>导出高清医生可读报告图 (PNG)</button>
   </div>
 
-  <script type="module">
-    import { computeStandingMetrics, checkConfidence, assessStanding, assessAdams } from './geometry.js';
-    import { extractAdamsContour } from './adams.js';
-    import { exportDoctorReportPNG } from './report.js';
+  <!-- 单文件内置全部算法，零外部 JS 模块导入，打开即用 -->
+  <script>
+    // ==================== 1. 几何引擎与风险分级 (原 geometry.js) ====================
+    const THRESHOLDS = {
+      standing: { watchDeg: 2.0, referDeg: 4.0 },
+      adams:    { watchDiffPct: 2.5, referDiffPct: 5.0, watchAreaPct: 5.0, referAreaPct: 10.0 }
+    };
 
+    function lineAngleDeg(leftPt, rightPt) {
+      const dx = rightPt.x - leftPt.x;
+      const dy = rightPt.y - leftPt.y;
+      if (Math.abs(dx) < 1e-6) return 90;
+      return (Math.atan2(dy, dx) * 180) / Math.PI;
+    }
+
+    function computeStandingMetrics(ls, rs, lh, rh) {
+      const shoulderDeg = lineAngleDeg(ls, rs);
+      const hipDeg = lineAngleDeg(lh, rh);
+      const bracedDeg = Math.abs(shoulderDeg - hipDeg);
+      const shoulderMidX = (ls.x + rs.x) / 2;
+      const hipMidX = (lh.x + rh.x) / 2;
+      const shoulderWidth = Math.max(1, Math.hypot(rs.x - ls.x, rs.y - ls.y));
+      const trunkShiftPct = (Math.abs(shoulderMidX - hipMidX) / shoulderWidth) * 100;
+      return {
+        shoulderDeg: Number(Math.abs(shoulderDeg).toFixed(1)),
+        hipDeg: Number(Math.abs(hipDeg).toFixed(1)),
+        bracedDeg: Number(bracedDeg.toFixed(1)),
+        trunkShiftPct: Number(trunkShiftPct.toFixed(1))
+      };
+    }
+
+    function checkConfidence(points, threshold = 0.5) {
+      const minVis = Math.min(...points.map((p) => (typeof p.visibility === 'number' ? p.visibility : 1)));
+      return { ok: minVis >= threshold, minVis: Number(minVis.toFixed(2)) };
+    }
+
+    function assessStanding(metrics, isGrowthPeak = false) {
+      const keyDeg = Math.max(metrics.bracedDeg, metrics.shoulderDeg);
+      let level = 'low';
+      let title = '基本对称（低关注）';
+      let advice = '当前体态估算基本对称，建议保持端正读写坐姿并每半年复测。';
+      if (keyDeg >= THRESHOLDS.standing.referDeg) {
+        level = 'high';
+        title = '明显不对称（建议复核）';
+        advice = '站立照片估算存在较明显不对称，建议调整拍摄水平复测 1 次，并携带本图请校医或骨科/康复科进一步检查。';
+      } else if (keyDeg >= THRESHOLDS.standing.watchDeg) {
+        level = 'mid';
+        title = '轻度不对称（建议关注）';
+        advice = '存在轻度体态不对称（可能受站姿或衣物影响），建议端平手机复测并结合“亚当斯前屈”进一步观察。';
+      }
+      if (isGrowthPeak) {
+        advice += ' 【发育高峰期提醒】10–16 岁（尤其是女生）处于侧弯进展高发阶段，建议缩短复测间隔并优先由校医复核。';
+      }
+      return { level, title, advice };
+    }
+
+    function assessAdams(adamsMetrics, isGrowthPeak = false) {
+      const { heightDiffPct, areaAsymPct } = adamsMetrics;
+      let level = 'low';
+      let title = '前屈轮廓基本对称';
+      let advice = '左右背部上缘轮廓未见明显单侧隆起。';
+      if (heightDiffPct >= THRESHOLDS.adams.referDiffPct || areaAsymPct >= THRESHOLDS.adams.referAreaPct) {
+        level = 'high';
+        title = '明显单侧背部隆起（建议复核）';
+        advice = '前屈背部轮廓存在较明显高低差，建议由校医或康复科医生使用躯干旋转测量仪（Scoliometer）复核。';
+      } else if (heightDiffPct >= THRESHOLDS.adams.watchDiffPct || areaAsymPct >= THRESHOLDS.adams.watchAreaPct) {
+        level = 'mid';
+        title = '轻度轮廓不对称（建议关注）';
+        advice = '左右轮廓存在轻度高度差，请确认双脚并拢、双臂自然下垂后重拍复测。';
+      }
+      if (isGrowthPeak) {
+        advice += ' 【发育高峰期提醒】10–16 岁处于快速生长期，建议缩短观察周期并优先请校医复核。';
+      }
+      return { level, title, advice };
+    }
+
+    // ==================== 2. 亚当斯前屈轮廓提取 (原 adams.js) ====================
+    function median5(arr, i) {
+      const win = [];
+      for (let k = -2; k <= 2; k++) {
+        const idx = Math.min(arr.length - 1, Math.max(0, i + k));
+        win.push(arr[idx]);
+      }
+      win.sort((a, b) => a - b);
+      return win[2];
+    }
+
+    function extractAdamsContour(ctx, box, colorThresh = 35, midOffsetPx = 0) {
+      const x0 = Math.round(box.dx), y0 = Math.round(box.dy);
+      const w = Math.round(box.dw),  h = Math.round(box.dh);
+      const imgData = ctx.getImageData(x0, y0, w, h).data;
+
+      const bgRows = Math.max(6, Math.round(h * 0.08));
+      let sr = 0, sg = 0, sb = 0, cnt = 0;
+      for (let y = 0; y < bgRows; y++) {
+        for (let x = Math.round(w * 0.1); x < Math.round(w * 0.9); x += 2) {
+          const idx = (y * w + x) * 4;
+          sr += imgData[idx]; sg += imgData[idx + 1]; sb += imgData[idx + 2];
+          cnt++;
+        }
+      }
+      const bgR = sr / cnt, bgG = sg / cnt, bgB = sb / cnt;
+
+      const rawTopY = new Array(w).fill(-1);
+      const scanStartY = Math.round(h * 0.10);
+      const scanEndY = Math.round(h * 0.85);
+
+      for (let x = 0; x < w; x++) {
+        let run = 0;
+        for (let y = scanStartY; y < scanEndY; y++) {
+          const idx = (y * w + x) * 4;
+          const dist = Math.hypot(imgData[idx] - bgR, imgData[idx + 1] - bgG, imgData[idx + 2] - bgB);
+          if (dist >= colorThresh) {
+            run++;
+            if (run >= 6) { rawTopY[x] = y - 5; break; }
+          } else {
+            run = 0;
+          }
+        }
+      }
+
+      let bestStart = -1, bestEnd = -1, curStart = -1;
+      for (let x = 0; x < w; x++) {
+        if (rawTopY[x] !== -1) {
+          if (curStart === -1) curStart = x;
+          if (x - curStart > bestEnd - bestStart) { bestStart = curStart; bestEnd = x; }
+        } else {
+          curStart = -1;
+        }
+      }
+      if (bestEnd - bestStart < w * 0.25) {
+        return { ok: false, reason: '未能清晰分离背部与背景墙，请微调“背景色差阈值”滑块或更换纯色墙面。' };
+      }
+
+      const segment = rawTopY.slice(bestStart, bestEnd + 1);
+      const smooth = segment.map((_, i) => median5(segment, i));
+      const backWidth = bestEnd - bestStart + 1;
+      const midLocal = Math.round(backWidth / 2 + midOffsetPx);
+      const baseLineY = Math.max(...smooth);
+
+      let leftMinY = Infinity, rightMinY = Infinity;
+      let leftArea = 0, rightArea = 0;
+      const points = [];
+      for (let i = 0; i < smooth.length; i++) {
+        const py = y0 + smooth[i];
+        const px = x0 + bestStart + i;
+        const isLeft = i < midLocal;
+        points.push({ x: px, y: py, side: isLeft ? 'left' : 'right' });
+        const hAboveBase = Math.max(0, baseLineY - smooth[i]);
+        if (isLeft) {
+          if (smooth[i] < leftMinY) leftMinY = smooth[i];
+          leftArea += hAboveBase;
+        } else {
+          if (smooth[i] < rightMinY) rightMinY = smooth[i];
+          rightArea += hAboveBase;
+        }
+      }
+
+      const heightDiffPct = Number(((Math.abs(leftMinY - rightMinY) / backWidth) * 100).toFixed(1));
+      const totalArea = Math.max(1, leftArea + rightArea);
+      const areaAsymPct = Number(((Math.abs(leftArea - rightArea) / totalArea) * 100).toFixed(1));
+      const higherSide = leftMinY < rightMinY ? '左侧偏高' : (rightMinY < leftMinY ? '右侧偏高' : '左右等高');
+
+      return { ok: true, points, midX: x0 + bestStart + midLocal, backWidth, heightDiffPct, areaAsymPct, higherSide };
+    }
+
+    // ==================== 3. 高清医生可读 PNG 报告导出 (原 report.js) ====================
+    function wrapText(ctx, text, x, y, maxW, lineH) {
+      let line = '', curY = y;
+      for (const ch of text) {
+        if (ctx.measureText(line + ch).width > maxW) {
+          ctx.fillText(line, x, curY);
+          line = ch; curY += lineH;
+        } else {
+          line += ch;
+        }
+      }
+      if (line) ctx.fillText(line, x, curY);
+    }
+
+    function exportDoctorReportPNG({ sourceCanvas, modeLabel, sourceType, metricsList, uncertaintyNote, assessment }) {
+      const W = 1200, H = 1680;
+      const out = document.createElement('canvas');
+      out.width = W; out.height = H;
+      const c = out.getContext('2d');
+
+      c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
+      c.fillStyle = '#0f766e'; c.fillRect(0, 0, W, 18);
+
+      c.fillStyle = '#0f172a';
+      c.font = 'bold 42px system-ui, "PingFang SC", sans-serif';
+      c.fillText('AI 脊柱侧弯体态初筛辅助报告', 60, 96);
+
+      const now = new Date().toLocaleString('zh-CN', { hour12: false });
+      const srcText = sourceType === 'manual' ? '经手动微调 (manual)' : '自动识别 (auto)';
+      c.fillStyle = '#475569';
+      c.font = '24px system-ui, "PingFang SC", sans-serif';
+      c.fillText(`拍摄模式：${modeLabel}   |   数据来源：${srcText}`, 60, 144);
+      c.fillText(`生成时间：${now}   |   隐私声明：照片纯本地处理，未上传服务器`, 60, 180);
+
+      const imgX = 120, imgY = 215, imgW = 960, imgH = 860;
+      c.fillStyle = '#0f172a';
+      c.fillRect(imgX, imgY, imgW, imgH);
+      const s = Math.min(imgW / sourceCanvas.width, imgH / sourceCanvas.height);
+      const dw = sourceCanvas.width * s, dh = sourceCanvas.height * s;
+      c.drawImage(sourceCanvas, imgX + (imgW - dw) / 2, imgY + (imgH - dh) / 2, dw, dh);
+
+      const cardY = 1110, cardW = 340, cardH = 128, gap = 30;
+      metricsList.forEach((item, i) => {
+        const cx = 60 + i * (cardW + gap);
+        c.fillStyle = '#f8fafc'; c.fillRect(cx, cardY, cardW, cardH);
+        c.strokeStyle = '#cbd5e1'; c.lineWidth = 2; c.strokeRect(cx, cardY, cardW, cardH);
+        c.fillStyle = '#475569'; c.font = '22px system-ui, "PingFang SC", sans-serif';
+        c.fillText(item.label, cx + 24, cardY + 44);
+        c.fillStyle = '#0f766e'; c.font = 'bold 44px system-ui, "PingFang SC", sans-serif';
+        c.fillText(item.value, cx + 24, cardY + 102);
+      });
+
+      c.fillStyle = '#334155';
+      c.font = '22px system-ui, "PingFang SC", sans-serif';
+      c.fillText(`测量精度说明：${uncertaintyNote}`, 60, 1286);
+
+      c.fillStyle = '#f0fdfa'; c.fillRect(60, 1312, W - 120, 178);
+      c.fillStyle = '#0f766e'; c.fillRect(60, 1312, 10, 178);
+      c.font = 'bold 28px system-ui, "PingFang SC", sans-serif';
+      c.fillText(`初筛参考结论：${assessment.title}`, 92, 1358);
+      c.fillStyle = '#1e293b'; c.font = '23px system-ui, "PingFang SC", sans-serif';
+      wrapText(c, assessment.advice, 92, 1400, W - 180, 34);
+
+      c.fillStyle = '#fef2f2'; c.fillRect(60, 1520, W - 120, 110);
+      c.fillStyle = '#dc2626'; c.fillRect(60, 1520, 10, 110);
+      c.font = 'bold 24px system-ui, "PingFang SC", sans-serif';
+      c.fillText('重要免责声明：本报告仅为照片几何估算与体态初筛辅助，绝非临床医疗诊断！', 92, 1564);
+      c.fillStyle = '#7f1d1d'; c.font = '21px system-ui, "PingFang SC", sans-serif';
+      c.fillText('本数值不是临床躯干旋转角（ATR）或 X 光 Cobb 角，确诊请前往正规医院脊柱外科或康复科。', 92, 1604);
+
+      const a = document.createElement('a');
+      a.download = `spine-screening-report-${Date.now()}.png`;
+      a.href = out.toDataURL('image/png');
+      a.click();
+    }
+
+    // ==================== 4. 界面交互、摄像头、水平仪与模型加载 ====================
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     const video = document.getElementById('video');
@@ -298,7 +528,7 @@
     const frozenCanvas = document.createElement('canvas');
     const liveCanvas = document.createElement('canvas');
 
-    let currentMode = 'standing'; // 'standing' | 'adams'
+    let currentMode = 'standing';
     let poseLandmarker = null;
     let stream = null;
     let isFrozen = false;
@@ -358,7 +588,6 @@
       renderAssessment(null);
     }
 
-    // 模式切换（严格清空旧模式记录，绝不混测）
     function switchMode(mode) {
       currentMode = mode;
       tabStanding.classList.toggle('active', mode === 'standing');
@@ -523,7 +752,6 @@
       }
     }
 
-    // 统一分析入口：根据模式 A / B 分别调度
     function analyzeStaticImage(src) {
       lastSource = src;
       if (currentMode === 'adams') {
@@ -592,7 +820,6 @@
       renderAssessment(assessStanding(m, chkGrowthPeak.checked));
     }
 
-    // 模式 B：亚当斯前屈轮廓提取与绘制
     function runAdamsAnalysis(src, isManualAdjust = false) {
       const box = drawImageContain(src);
       const thresh = Number(rngThresh.value);
@@ -605,7 +832,6 @@
         return;
       }
 
-      // 绘制左右半区背部上缘轮廓线（左蓝、右橙）与中轴线
       ctx.save();
       ctx.lineWidth = 4;
       for (const side of ['left', 'right']) {
@@ -640,7 +866,6 @@
       setStatus(`前屈轮廓提取完成（背宽 ${res.backWidth}px），可微调上方滑块贴合边缘。`, 'ok');
     }
 
-    // 滑块与发育高峰期勾选实时响应
     rngThresh.addEventListener('input', () => {
       threshVal.textContent = rngThresh.value;
       if (lastSource && currentMode === 'adams') runAdamsAnalysis(lastSource, true);
@@ -654,7 +879,6 @@
       if (currentMode === 'adams' && lastSource) runAdamsAnalysis(lastSource, dataSource === 'manual');
     });
 
-    // 导出 2 倍高清医生可读 PNG 报告
     btnExport.addEventListener('click', () => {
       if (!lastMetricsList || !lastAssessment) return;
       exportDoctorReportPNG({
@@ -671,7 +895,6 @@
       setStatus('高清医生可读 PNG 报告已生成并保存至本地（零上传）。', 'ok');
     });
 
-    // 实时预览循环
     function previewLoop(ts) {
       if (!stream || isFrozen) return;
       const box = drawImageContain(video);
@@ -787,4 +1010,55 @@
       };
       updateSourceBadge('manual');
       renderStandingOverlayAndMetrics();
-      setStatus('已进入手动标点模式，请拖动 4 个圆
+      setStatus('已进入手动标点模式，请拖动 4 个圆点对准双肩与双髋。', 'ok');
+    });
+
+    function getCanvasPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+        y: ((e.clientY - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (currentMode !== 'standing' || !currentPts) return;
+      const pos = getCanvasPos(e);
+      for (const key of ['ls', 'rs', 'lh', 'rh']) {
+        if (Math.hypot(currentPts[key].x - pos.x, currentPts[key].y - pos.y) <= 26) {
+          draggingKey = key;
+          canvas.style.touchAction = 'none';
+          canvas.setPointerCapture(e.pointerId);
+          break;
+        }
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!draggingKey || !currentPts) return;
+      const pos = getCanvasPos(e);
+      currentPts[draggingKey].x = pos.x;
+      currentPts[draggingKey].y = pos.y;
+      updateSourceBadge('manual');
+      renderStandingOverlayAndMetrics();
+    });
+
+    const endDrag = () => { draggingKey = null; canvas.style.touchAction = 'pan-y'; };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (stream) { isFrozen = true; btnFreeze.textContent = '恢复实时预览'; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); analyzeStaticImage(img); };
+      img.src = url;
+      fileInput.value = '';
+    });
+
+    loadPoseModel();
+  </script>
+</body>
+</html>
