@@ -191,6 +191,68 @@
     .assess-card.mid { background: #fffbeb; border-color: #fde68a; border-left-color: #d97706; }
     .assess-card.high { background: #fef2f2; border-color: #fecaca; border-left-color: #dc2626; }
     .assess-title { font-weight: 700; margin-bottom: 3px; }
+
+    .report-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.82);
+      z-index: 9999;
+      padding: 14px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .report-modal.show { display: flex; flex-direction: column; align-items: center; }
+    .report-box {
+      width: 100%;
+      max-width: 460px;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 12px;
+      margin: auto 0;
+    }
+    .report-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .report-head strong { font-size: 14px; color: #0f172a; }
+    .report-close {
+      background: #e2e8f0;
+      color: #334155;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .report-tip {
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      color: #115e59;
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 12px;
+      line-height: 1.45;
+      margin-bottom: 8px;
+    }
+    .report-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .report-img {
+      width: 100%;
+      height: auto;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      display: block;
+      -webkit-touch-callout: default;
+      user-select: auto;
+    }
   </style>
 </head>
 <body>
@@ -254,6 +316,24 @@
     </div>
 
     <button id="btnExport" class="act export-btn" type="button" disabled>导出高清医生可读报告图 (PNG)</button>
+  </div>
+
+  <div id="reportModal" class="report-modal">
+    <div class="report-box">
+      <div class="report-head">
+        <strong>高清初筛报告已生成（本地零上传）</strong>
+        <button id="btnCloseReport" class="report-close" type="button">关闭</button>
+      </div>
+      <div class="report-tip">
+        <strong>保存到相册：</strong>点下方「保存到相册 / 分享」选择“存储图像”，或直接<strong>长按下方报告图片</strong>选择“存储到照片”。<br />
+        <strong>保存到文档：</strong>点「下载 PNG 文档」即可存入本地“文件 / 下载”。
+      </div>
+      <div class="report-actions">
+        <button id="btnShareAlbum" class="act" type="button">保存到相册 / 分享</button>
+        <button id="btnDownloadDoc" class="act secondary" type="button">下载 PNG 文档</button>
+      </div>
+      <img id="reportPreviewImg" class="report-img" alt="AI 脊柱侧弯体态初筛辅助报告" />
+    </div>
   </div>
 
   <!-- 单文件内置全部算法，零外部 JS 模块导入，打开即用 -->
@@ -422,7 +502,7 @@
       return { ok: true, points, midX: x0 + bestStart + midLocal, backWidth, heightDiffPct, areaAsymPct, higherSide };
     }
 
-    // ==================== 3. 高清医生可读 PNG 报告导出 (原 report.js) ====================
+    // ==================== 3. 高清医生可读 PNG 报告生成 (原 report.js) ====================
     function wrapText(ctx, text, x, y, maxW, lineH) {
       let line = '', curY = y;
       for (const ch of text) {
@@ -492,10 +572,11 @@
       c.fillStyle = '#7f1d1d'; c.font = '21px system-ui, "PingFang SC", sans-serif';
       c.fillText('本数值不是临床躯干旋转角（ATR）或 X 光 Cobb 角，确诊请前往正规医院脊柱外科或康复科。', 92, 1604);
 
-      const a = document.createElement('a');
-      a.download = `spine-screening-report-${Date.now()}.png`;
-      a.href = out.toDataURL('image/png');
-      a.click();
+      return {
+        canvas: out,
+        filename: `spine-screening-report-${Date.now()}.png`,
+        dataUrl: out.toDataURL('image/png')
+      };
     }
 
     // ==================== 4. 界面交互、摄像头、水平仪与模型加载 ====================
@@ -636,429 +717,4 @@
       if (!sw || !sh) return { dx: 0, dy: 0, dw: canvas.width, dh: canvas.height };
       const scale = Math.min(canvas.width / sw, canvas.height / sh);
       const dw = sw * scale, dh = sh * scale;
-      const dx = (canvas.width - dw) / 2, dy = (canvas.height - dh) / 2;
-      ctx.drawImage(src, dx, dy, dw, dh);
-      return { dx, dy, dw, dh };
-    }
-
-    function drawGuideFrame(box) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
-      const gw = box.dw * 0.56, gh = box.dh * 0.62;
-      ctx.strokeRect(box.dx + (box.dw - gw) / 2, box.dy + (box.dh - gh) / 2, gw, gh);
-      ctx.beginPath();
-      ctx.moveTo(box.dx + box.dw / 2, box.dy);
-      ctx.lineTo(box.dx + box.dw / 2, box.dy + box.dh);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    function drawStatusPill(text, ok) {
-      ctx.save();
-      ctx.font = 'bold 20px sans-serif';
-      const padX = 14, w = ctx.measureText(text).width + padX * 2, h = 36;
-      ctx.fillStyle = ok ? 'rgba(15, 118, 110, 0.85)' : 'rgba(180, 83, 9, 0.85)';
-      ctx.fillRect(14, 14, w, h);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(text, 14 + padX, 39);
-      ctx.restore();
-    }
-
-    async function readResponseWithProgress(res) {
-      if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer());
-      const total = Number(res.headers.get('content-length')) || 5800000;
-      const reader = res.body.getReader();
-      const chunks = [];
-      let received = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        received += value.length;
-        const pct = Math.min(100, Math.round((received / total) * 100));
-        setModelBar(`3/4 下载模型中：${(received / 1048576).toFixed(1)} MB (${pct}%)`);
-      }
-      const buf = new Uint8Array(received);
-      let offset = 0;
-      for (const c of chunks) { buf.set(c, offset); offset += c.length; }
-      return buf;
-    }
-
-    async function loadPoseModel() {
-      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-      const cdns = [
-        { name: 'Fastly',   base: 'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8' },
-        { name: 'Unpkg',    base: 'https://unpkg.com/@mediapipe/tasks-vision@0.10.8' },
-        { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8' }
-      ];
-      let mp = null, vision = null, usedCdn = '';
-      for (const c of cdns) {
-        try {
-          setModelBar(`1/4 尝试从 ${c.name} 加载引擎…`);
-          mp = await withTimeout(import(`${c.base}/vision_bundle.mjs`), 8000, c.name);
-          setModelBar(`2/4 初始化 WASM (${c.name})…`);
-          vision = await withTimeout(mp.FilesetResolver.forVisionTasks(`${c.base}/wasm`), 8000, 'WASM');
-          usedCdn = c.name;
-          break;
-        } catch (e) { console.warn(`${c.name} 失败:`, e.message); }
-      }
-      if (!mp || !vision) {
-        setModelBar('引擎超时（模式 B 亚当斯前屈与手动标点仍可离线使用）', 'warn');
-        return;
-      }
-
-      try {
-        setModelBar('3/4 正在高速下载模型（Fastly 加速）…');
-        const fastlyModelUrl =
-          'https://fastly.jsdelivr.net/gh/xiaominzhu2026/spine-screening@main/pose_landmarker_lite.task';
-        const localUrl = new URL('./pose_landmarker_lite.task', window.location.href).href;
-        let res, modelSrc = 'Fastly加速';
-        try {
-          res = await withTimeout(fetch(fastlyModelUrl), 10000, 'Fastly模型');
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-        } catch {
-          modelSrc = 'GitHub直连';
-          setModelBar('3/4 切换 GitHub 直连下载模型…');
-          res = await withTimeout(fetch(localUrl), 15000, 'GitHub直连');
-        }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buf = await readResponseWithProgress(res);
-        setModelBar(`4/4 模型已下载 (${(buf.byteLength / 1048576).toFixed(1)} MB)，启动中…`);
-
-        const makeOpts = (delegate) => ({
-          baseOptions: { modelAssetBuffer: buf, delegate },
-          runningMode: 'IMAGE',
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minPosePresenceConfidence: 0.5
-        });
-        if (isIOS) {
-          poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('CPU'));
-          setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · iOS CPU）`, 'ok');
-        } else {
-          try {
-            poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('GPU'));
-            setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · GPU）`, 'ok');
-          } catch {
-            poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, makeOpts('CPU'));
-            setModelBar(`✅ 已就绪（${usedCdn}+${modelSrc} · CPU）`, 'ok');
-          }
-        }
-        if (lastSource && currentMode === 'standing') analyzeStaticImage(lastSource);
-      } catch (err) {
-        setModelBar(`初始化失败：${err?.message || err}`, 'warn');
-      }
-    }
-
-    function analyzeStaticImage(src) {
-      lastSource = src;
-      if (currentMode === 'adams') {
-        runAdamsAnalysis(src, false);
-        return;
-      }
-      const box = drawImageContain(src);
-      if (!poseLandmarker) {
-        setStatus('图片已暂存，等待上方模型变绿后自动检测（或点“手动标点兜底”）。', 'warn');
-        return;
-      }
-      const res = poseLandmarker.detect(src);
-      if (!res.landmarks || res.landmarks.length === 0) {
-        resetResults();
-        setStatus('未检测到人体姿态，请更换清晰站立背面照或点“手动标点兜底”。', 'warn');
-        return;
-      }
-      const lm = res.landmarks[0];
-      const toPx = (p) => ({
-        x: box.dx + p.x * box.dw,
-        y: box.dy + p.y * box.dh,
-        visibility: p.visibility
-      });
-      const [ls, rs] = [toPx(lm[11]), toPx(lm[12])].sort((a, b) => a.x - b.x);
-      const [lh, rh] = [toPx(lm[23]), toPx(lm[24])].sort((a, b) => a.x - b.x);
-
-      currentPts = { ls, rs, lh, rh };
-      updateSourceBadge('auto');
-      renderStandingOverlayAndMetrics();
-
-      const conf = checkConfidence([ls, rs, lh, rh], 0.5);
-      setStatus(
-        conf.ok
-          ? `站立检测完成（最低置信度 ${conf.minVis}），可拖动圆点微调或导出报告。`
-          : `关键点不确定（最低置信度 ${conf.minVis} < 0.5），请拖动圆点微调。`,
-        conf.ok ? 'ok' : 'warn'
-      );
-    }
-
-    function renderStandingOverlayAndMetrics() {
-      if (!lastSource || !currentPts) return;
-      drawImageContain(lastSource);
-      const { ls, rs, lh, rh } = currentPts;
-
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#38bdf8';
-      ctx.beginPath(); ctx.moveTo(ls.x, ls.y); ctx.lineTo(rs.x, rs.y); ctx.stroke();
-      ctx.strokeStyle = '#a855f7';
-      ctx.beginPath(); ctx.moveTo(lh.x, lh.y); ctx.lineTo(rh.x, rh.y); ctx.stroke();
-
-      [ls, rs, lh, rh].forEach((pt, idx) => {
-        ctx.fillStyle = idx < 2 ? '#0284c7' : '#7c3aed';
-        ctx.beginPath(); ctx.arc(pt.x, pt.y, 9, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.stroke();
-      });
-
-      const m = computeStandingMetrics(ls, rs, lh, rh);
-      document.getElementById('v1').textContent = `${m.shoulderDeg}°`;
-      document.getElementById('v2').textContent = `${m.bracedDeg}°`;
-      document.getElementById('v3').textContent = `${m.trunkShiftPct}%`;
-      lastMetricsList = [
-        { label: '双肩倾角(照片估算)', value: `${m.shoulderDeg}°` },
-        { label: '肩–髋成对夹角', value: `${m.bracedDeg}°` },
-        { label: '躯干水平偏移率', value: `${m.trunkShiftPct}%` }
-      ];
-      renderAssessment(assessStanding(m, chkGrowthPeak.checked));
-    }
-
-    function runAdamsAnalysis(src, isManualAdjust = false) {
-      const box = drawImageContain(src);
-      const thresh = Number(rngThresh.value);
-      const midOff = Number(rngMid.value);
-      const res = extractAdamsContour(ctx, box, thresh, midOff);
-
-      if (!res.ok) {
-        resetResults();
-        setStatus(res.reason, 'warn');
-        return;
-      }
-
-      ctx.save();
-      ctx.lineWidth = 4;
-      for (const side of ['left', 'right']) {
-        const pts = res.points.filter((p) => p.side === side);
-        if (pts.length < 2) continue;
-        ctx.strokeStyle = side === 'left' ? '#38bdf8' : '#f97316';
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = '#14b8a6';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(res.midX, box.dy);
-      ctx.lineTo(res.midX, box.dy + box.dh);
-      ctx.stroke();
-      ctx.restore();
-
-      updateSourceBadge(isManualAdjust || midOff !== 0 ? 'manual' : 'auto');
-      document.getElementById('v1').textContent = `${res.heightDiffPct}%`;
-      document.getElementById('v2').textContent = `${res.areaAsymPct}%`;
-      document.getElementById('v3').textContent = res.higherSide;
-
-      lastMetricsList = [
-        { label: '左右最高点差(Δh%)', value: `${res.heightDiffPct}%` },
-        { label: '半区面积不对称', value: `${res.areaAsymPct}%` },
-        { label: '偏高一侧方向', value: res.higherSide }
-      ];
-      renderAssessment(assessAdams(res, chkGrowthPeak.checked));
-      setStatus(`前屈轮廓提取完成（背宽 ${res.backWidth}px），可微调上方滑块贴合边缘。`, 'ok');
-    }
-
-    rngThresh.addEventListener('input', () => {
-      threshVal.textContent = rngThresh.value;
-      if (lastSource && currentMode === 'adams') runAdamsAnalysis(lastSource, true);
-    });
-    rngMid.addEventListener('input', () => {
-      midVal.textContent = rngMid.value;
-      if (lastSource && currentMode === 'adams') runAdamsAnalysis(lastSource, true);
-    });
-    chkGrowthPeak.addEventListener('change', () => {
-      if (currentMode === 'standing' && currentPts) renderStandingOverlayAndMetrics();
-      if (currentMode === 'adams' && lastSource) runAdamsAnalysis(lastSource, dataSource === 'manual');
-    });
-
-    btnExport.addEventListener('click', () => {
-      if (!lastMetricsList || !lastAssessment) return;
-      exportDoctorReportPNG({
-        sourceCanvas: canvas,
-        modeLabel: currentMode === 'standing' ? '模式 A：站立背面照' : '模式 B：亚当斯前屈 90°',
-        sourceType: dataSource,
-        metricsList: lastMetricsList,
-        uncertaintyNote:
-          currentMode === 'standing'
-            ? '真人站立照片估算不确定度约 ±2–3°（平面标定板 ≤ 2°）'
-            : '前屈轮廓百分比估算不确定度约 ±4–7%（受背景与光照影响）',
-        assessment: lastAssessment
-      });
-      setStatus('高清医生可读 PNG 报告已生成并保存至本地（零上传）。', 'ok');
-    });
-
-    function previewLoop(ts) {
-      if (!stream || isFrozen) return;
-      const box = drawImageContain(video);
-      drawGuideFrame(box);
-      if (currentMode === 'adams') {
-        drawStatusPill('模式 B：对准俯身 90° 背部后定格', true);
-      } else if (!poseLandmarker) {
-        drawStatusPill('⏳ 等待上方模型加载…', false);
-      } else {
-        if (ts - lastDetectTime > 250 && video.videoWidth > 0) {
-          lastDetectTime = ts;
-          try {
-            const targetW = 320;
-            const targetH = Math.round((video.videoHeight / video.videoWidth) * targetW);
-            liveCanvas.width = targetW;
-            liveCanvas.height = targetH;
-            liveCanvas.getContext('2d').drawImage(video, 0, 0, targetW, targetH);
-            const res = poseLandmarker.detect(liveCanvas);
-            livePoseOk = Boolean(res.landmarks && res.landmarks.length > 0);
-          } catch {}
-        }
-        drawStatusPill(livePoseOk ? '● 已识别到人体姿态' : '○ 未检测到真人', livePoseOk);
-      }
-      requestAnimationFrame(previewLoop);
-    }
-
-    btnCam.addEventListener('click', async () => {
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        stream = null; isFrozen = false;
-        btnCam.textContent = '开启后置摄像头';
-        btnFreeze.disabled = true;
-        setStatus('已关闭摄像头。');
-        return;
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } }, audio: false
-        });
-        video.srcObject = stream;
-        await video.play();
-        isFrozen = false;
-        resetResults();
-        btnCam.textContent = '关闭摄像头';
-        btnFreeze.textContent = '定格分析';
-        if (!hasMotionSensor) btnFreeze.disabled = false;
-        requestAnimationFrame(previewLoop);
-        setStatus('摄像头已开启，请对准受测者背面并保持手机水平。');
-      } catch {
-        setStatus('无法开启摄像头：请确认使用 HTTPS 网址并授予相机权限。', 'warn');
-      }
-    });
-
-    window.addEventListener('devicemotion', (e) => {
-      const g = e.accelerationIncludingGravity;
-      if (!g || typeof g.x !== 'number' || typeof g.y !== 'number') return;
-      if (Math.hypot(g.x, g.y) > 2.5) {
-        hasMotionSensor = true;
-        const rawDeg = (Math.atan2(g.x, Math.max(0.2, Math.abs(g.y))) * 180) / Math.PI;
-        smoothedTilt = smoothedTilt * 0.7 + rawDeg * 0.3;
-        const isLevel = Math.abs(smoothedTilt) <= 1.5;
-        levelText.textContent = `水平仪：${smoothedTilt.toFixed(1)}°（${isLevel ? '达标' : '请调平'}）`;
-        if (stream && !isFrozen) btnFreeze.disabled = !isLevel;
-      }
-    });
-
-    btnLevel.addEventListener('click', async () => {
-      if (typeof DeviceMotionEvent?.requestPermission === 'function') {
-        try {
-          const perm = await DeviceMotionEvent.requestPermission();
-          setStatus(perm === 'granted' ? 'iOS 水平仪已开启。' : '水平仪权限被拒绝。', perm === 'granted' ? 'ok' : 'warn');
-        } catch { setStatus('iOS 水平仪授权失败。', 'warn'); }
-      } else {
-        setStatus('水平仪监听已就绪。');
-        if (stream && !isFrozen) btnFreeze.disabled = false;
-      }
-    });
-
-    btnFreeze.addEventListener('click', () => {
-      if (!stream) return;
-      if (isFrozen) {
-        isFrozen = false;
-        resetResults();
-        btnFreeze.textContent = '定格分析';
-        requestAnimationFrame(previewLoop);
-        return;
-      }
-      isFrozen = true;
-      frozenCanvas.width = video.videoWidth;
-      frozenCanvas.height = video.videoHeight;
-      frozenCanvas.getContext('2d').drawImage(video, 0, 0);
-      btnFreeze.textContent = '恢复实时预览';
-      analyzeStaticImage(frozenCanvas);
-    });
-
-    btnManual.addEventListener('click', () => {
-      if (currentMode !== 'standing') return;
-      if (stream && !isFrozen) {
-        isFrozen = true;
-        frozenCanvas.width = video.videoWidth;
-        frozenCanvas.height = video.videoHeight;
-        frozenCanvas.getContext('2d').drawImage(video, 0, 0);
-        lastSource = frozenCanvas;
-        btnFreeze.textContent = '恢复实时预览';
-      }
-      if (!lastSource) {
-        setStatus('请先开启摄像头或上传一张照片，再点“手动标点兜底”。', 'warn');
-        return;
-      }
-      currentPts = {
-        ls: { x: 210, y: 260, visibility: 1 }, rs: { x: 390, y: 260, visibility: 1 },
-        lh: { x: 230, y: 520, visibility: 1 }, rh: { x: 370, y: 520, visibility: 1 }
-      };
-      updateSourceBadge('manual');
-      renderStandingOverlayAndMetrics();
-      setStatus('已进入手动标点模式，请拖动 4 个圆点对准双肩与双髋。', 'ok');
-    });
-
-    function getCanvasPos(e) {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: ((e.clientX - rect.left) / rect.width) * canvas.width,
-        y: ((e.clientY - rect.top) / rect.height) * canvas.height
-      };
-    }
-
-    canvas.addEventListener('pointerdown', (e) => {
-      if (currentMode !== 'standing' || !currentPts) return;
-      const pos = getCanvasPos(e);
-      for (const key of ['ls', 'rs', 'lh', 'rh']) {
-        if (Math.hypot(currentPts[key].x - pos.x, currentPts[key].y - pos.y) <= 26) {
-          draggingKey = key;
-          canvas.style.touchAction = 'none';
-          canvas.setPointerCapture(e.pointerId);
-          break;
-        }
-      }
-    });
-
-    canvas.addEventListener('pointermove', (e) => {
-      if (!draggingKey || !currentPts) return;
-      const pos = getCanvasPos(e);
-      currentPts[draggingKey].x = pos.x;
-      currentPts[draggingKey].y = pos.y;
-      updateSourceBadge('manual');
-      renderStandingOverlayAndMetrics();
-    });
-
-    const endDrag = () => { draggingKey = null; canvas.style.touchAction = 'pan-y'; };
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
-
-    fileInput.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      if (stream) { isFrozen = true; btnFreeze.textContent = '恢复实时预览'; }
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => { URL.revokeObjectURL(url); analyzeStaticImage(img); };
-      img.src = url;
-      fileInput.value = '';
-    });
-
-    loadPoseModel();
-  </script>
-</body>
-</html>
+      const dx = (canvas.width - dw) / 2, dy = (canvas.
