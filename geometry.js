@@ -1,4 +1,4 @@
-// geometry.js —— 纯函数几何引擎（不依赖 DOM）
+// geometry.js —— 纯函数几何引擎与风险分级配置（不依赖 DOM）
 
 // 1. 计算两点连线与水平线的夹角（度），防止 dx 过小导致除零或 NaN
 export function lineAngleDeg(leftPt, rightPt) {
@@ -34,16 +34,18 @@ export function checkConfidence(points, threshold = 0.5) {
   return { ok: minVis >= threshold, minVis: Number(minVis.toFixed(2)) };
 }
 
-// 分级阈值集中配置（占位参考值，待第 8 周校医/康复医生评审后定稿）
+// 4. 分级阈值集中配置（占位参考值，待第 8 周校医/康复医生评审后定稿）
 export const THRESHOLDS = {
-  standing: { watchDeg: 2.0, referDeg: 4.0 },   // 站立成对夹角/双肩倾角参考阈值
+  standing: { watchDeg: 2.0, referDeg: 4.0 },
   adams:    { watchDiffPct: 2.5, referDiffPct: 5.0, watchAreaPct: 5.0, referAreaPct: 10.0 }
 };
 
-// 生成站立模式分级与发育高峰期文案
+// 5. 生成站立模式分级与发育高峰期提醒文案
 export function assessStanding(metrics, isGrowthPeak = false) {
   const keyDeg = Math.max(metrics.bracedDeg, metrics.shoulderDeg);
-  let level = 'low', title = '基本对称（低关注）', advice = '当前体态估算基本对称，建议保持端正读写坐姿并每半年复测。';
+  let level = 'low';
+  let title = '基本对称（低关注）';
+  let advice = '当前体态估算基本对称，建议保持端正读写坐姿并每半年复测。';
 
   if (keyDeg >= THRESHOLDS.standing.referDeg) {
     level = 'high';
@@ -61,10 +63,12 @@ export function assessStanding(metrics, isGrowthPeak = false) {
   return { level, title, advice };
 }
 
-// 生成亚当斯前屈模式分级（严格以百分比 % 报告，绝不写成“度”）
+// 6. 生成亚当斯前屈模式分级（严格以百分比 % 报告，绝不写成“度”）
 export function assessAdams(adamsMetrics, isGrowthPeak = false) {
   const { heightDiffPct, areaAsymPct } = adamsMetrics;
-  let level = 'low', title = '前屈轮廓基本对称', advice = '左右背部上缘轮廓未见明显单侧隆起。';
+  let level = 'low';
+  let title = '前屈轮廓基本对称';
+  let advice = '左右背部上缘轮廓未见明显单侧隆起。';
 
   if (heightDiffPct >= THRESHOLDS.adams.referDiffPct || areaAsymPct >= THRESHOLDS.adams.referAreaPct) {
     level = 'high';
